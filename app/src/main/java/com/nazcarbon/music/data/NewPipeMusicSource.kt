@@ -491,6 +491,7 @@ class NewPipeMusicSource {
     }
 
     fun playableTrack(track: MusicTrack): MusicTrack {
+        require(!PlaylistFiles.needsAudio(track)) { "Open the playlist and link the local audio file first." }
         if (!track.pageUrl.startsWith("spotify-search:")) return track.copy(pageUrl = track.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
         val key = "${track.title.lowercase()}|${track.artist.lowercase()}"
         matches[key]?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }

@@ -68,8 +68,11 @@ internal open class CarMediaLibrary(
     }
 
     private fun catalog(): CarCatalog {
-        val playlists = PlaylistStore.load(preferences)
-        val known = (playlists + PlaylistStore.load(preferences, "saved_tracks")).flatMap { it.tracks }.associateBy { it.id }
+        val playlists = PlaylistStore.load(preferences).map { playlist ->
+            playlist.copy(tracks = playlist.tracks.filterNot(PlaylistFiles::needsAudio))
+        }
+        val known = (playlists + PlaylistStore.load(preferences, "saved_tracks"))
+            .flatMap { it.tracks }.filterNot(PlaylistFiles::needsAudio).associateBy { it.id }
         val liked = preferences.getStringSet("liked", emptySet()).orEmpty().mapNotNull { known[it] }
         val manager = context.getSystemService(DownloadManager::class.java)
         val downloads = AudioDownloads.load(preferences).mapNotNull { download ->

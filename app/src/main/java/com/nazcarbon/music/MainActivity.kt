@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -125,6 +127,7 @@ import com.nazcarbon.music.data.MusicArtist
 import com.nazcarbon.music.data.MusicPlaylist
 import com.nazcarbon.music.data.NewPipeMusicSource
 import com.nazcarbon.music.data.PlaylistStore
+import com.nazcarbon.music.data.PlaylistFiles
 import com.nazcarbon.music.data.PlaylistEdits
 import com.nazcarbon.music.data.PlaylistArtworkFiles
 import com.nazcarbon.music.data.PlaybackQueueRequests
@@ -860,7 +863,7 @@ class MainActivity : ComponentActivity() {
                 fun chooseDownloads(tracks: List<MusicTrack>, title: String, albumName: String? = null) {
                     if (downloadResolving) return
                     val online = tracks.distinctBy { it.id }.filterNot {
-                        com.nazcarbon.music.data.OfflinePlayback.isLocal(it) || it.id.startsWith("download:")
+                        com.nazcarbon.music.data.OfflinePlayback.isLocal(it) || it.id.startsWith("download:") || PlaylistFiles.needsAudio(it)
                     }
                     if (online.isEmpty()) {
                         notice = "These songs are already local files."
@@ -986,6 +989,90 @@ class MainActivity : ComponentActivity() {
                     notice = "Download removed"
                 }
 
+                var playlistFileBusy by remember { mutableStateOf(false) }
+                fun usePlaylistFile(failureMessage: String, action: suspend () -> Unit) {
+                    if (playlistFileBusy) return
+                    playlistFileBusy = true
+                    lifecycleScope.launch {
+                        try {
+                            action()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: IllegalArgumentException) {
+                            error = failure.message ?: failureMessage
+                        } catch (_: Exception) {
+                            error = failureMessage
+                        } finally {
+                            playlistFileBusy = false
+                        }
+                    }
+                }
+
+                val savePlaylistBackup = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument(PlaylistFiles.MIME_TYPE),
+                ) { uri ->
+                    if (uri != null) usePlaylistFile("Couldn't save the playlist backup.") {
+                        val snapshot = playlists
+                        withContext(Dispatchers.IO) { PlaylistDocuments.backup(this@MainActivity, uri, snapshot) }
+                        notice = "Playlist backup saved"
+                    }
+                }
+                val loadPlaylistFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) usePlaylistFile("Couldn't open this Pipes playlist file.") {
+                        val imported = withContext(Dispatchers.IO) { PlaylistDocuments.read(this@MainActivity, uri) }
+                        val added = PlaylistFiles.newCollections(playlists, imported)
+                        if (added.isEmpty()) {
+                            notice = "No new collections in this file"
+                        } else {
+                            val updated = playlists + added
+                            PlaylistStore.save(prefs, updated)
+                            playlists = updated
+                            added.forEach { collection ->
+                                collection.tracks.forEach { track ->
+                                    if (track.id !in knownTracks) knownTracks[track.id] = track
+                                }
+                            }
+                            val missing = added.sumOf { collection -> collection.tracks.count(PlaylistFiles::needsAudio) }
+                            val count = "${added.size} ${if (added.size == 1) "collection" else "collections"} imported"
+                            notice = if (missing == 0) count else "$count · $missing local audio files to link"
+                        }
+                    }
+                }
+
+                var audioLinkTarget by rememberSaveable { mutableStateOf<Array<String>?>(null) }
+                val linkPlaylistAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    val target = audioLinkTarget
+                    audioLinkTarget = null
+                    if (uri != null && target != null) {
+                        val (name, trackId) = target
+                        val collection = playlists.firstOrNull { it.name == name }
+                        val track = collection?.tracks?.firstOrNull { it.id == trackId && PlaylistFiles.needsAudio(it) }
+                        if (track != null) {
+                            runCatching {
+                                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }.onSuccess {
+                                val linked = track.copy(pageUrl = uri.toString())
+                                val updated = playlists.map { playlist ->
+                                    if (playlist.name == name) playlist.copy(tracks = playlist.tracks.map {
+                                        if (it.id == trackId) linked else it
+                                    }) else playlist
+                                }
+                                PlaylistStore.save(prefs, updated)
+                                playlists = updated
+                                knownTracks[trackId] = linked
+                                notice = "Audio linked"
+                            }.onFailure { error = "Couldn't link this audio file." }
+                        }
+                    }
+                }
+
+                val backupPlaylists = { savePlaylistBackup.launch("Pipes playlists backup.pipes.json") }
+                val importPlaylists = { loadPlaylistFile.launch(arrayOf(PlaylistFiles.MIME_TYPE, "text/plain", "application/octet-stream")) }
+                fun sharePlaylist(playlist: MusicPlaylist) = usePlaylistFile("Couldn't share this playlist.") {
+                    val chooser = withContext(Dispatchers.IO) { PlaylistDocuments.share(this@MainActivity, playlist) }
+                    startActivity(chooser)
+                }
+
                 val openPlaylistArtwork = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                     val target = artworkTarget
                     artworkTarget = null
@@ -1108,6 +1195,9 @@ class MainActivity : ComponentActivity() {
                                 ::removeAudioDownload,
                                 { showNewPlaylistDialog = true },
                                 ::startRadio,
+                                playlistFileBusy,
+                                backupPlaylists,
+                                importPlaylists,
                                 )
                                 "Search" -> if (query.isBlank()) SearchHistoryPanel(searchHistory, ::search,
                                     { value -> saveHistory(searchHistory.filterNot { it == value }) }, { saveHistory(emptyList()) })
@@ -1158,6 +1248,12 @@ class MainActivity : ComponentActivity() {
                                         { setCollectionArtwork(playlist.name, "") },
                                         { chooseDownloads(playlist.tracks, "Download ${if (playlist.isAlbum) "album" else "playlist"}") },
                                         spotifyRefreshing,
+                                        playlistFileBusy,
+                                        { sharePlaylist(playlist) },
+                                        { track ->
+                                            audioLinkTarget = arrayOf(playlist.name, track.id)
+                                            linkPlaylistAudio.launch(arrayOf("audio/*"))
+                                        },
                                         {
                                             searchScope.launch {
                                                 spotifyRefreshing = true
@@ -1167,7 +1263,7 @@ class MainActivity : ComponentActivity() {
                                                 } finally { spotifyRefreshing = false }
                                             }
                                         },
-                                    ) else Library(likedIds.mapNotNull { knownTracks[it] }, likedIds, playlists, current, isPlaying, { selectedPlaylist = it.name; page = "Playlist" }, ::play, ::toggleLike, ::choosePlaylist, downloads, downloadCategories, downloadStatuses, { downloadDialogError = null; showDownloadDialog = true }, { showCategoryDialog = true }, ::playDownloaded, ::removeAudioDownload, { showNewPlaylistDialog = true }, ::startRadio)
+                                    ) else Library(likedIds.mapNotNull { knownTracks[it] }, likedIds, playlists, current, isPlaying, { selectedPlaylist = it.name; page = "Playlist" }, ::play, ::toggleLike, ::choosePlaylist, downloads, downloadCategories, downloadStatuses, { downloadDialogError = null; showDownloadDialog = true }, { showCategoryDialog = true }, ::playDownloaded, ::removeAudioDownload, { showNewPlaylistDialog = true }, ::startRadio, playlistFileBusy, backupPlaylists, importPlaylists)
                                 }
                                 "Explore" -> ExploreScreen(exploreFeed, current, exploreSelection, { exploreSelection = it }, exploreScroll, ::search, ::play, ::toggleLike, ::startRadio, ::choosePlaylist, { exploreTracks = it })
                                 else -> DiscoveryHome(discoveryFeed, discoveryScroll, likedArtists.toList(), current,
@@ -1417,6 +1513,9 @@ class MainActivity : ComponentActivity() {
     onRemoveDownload: (AudioDownload) -> Unit,
     onCreatePlaylist: () -> Unit,
     onRadio: (MusicTrack) -> Unit,
+    playlistFileBusy: Boolean,
+    onBackupPlaylists: () -> Unit,
+    onImportPlaylists: () -> Unit,
 ) {
     val sort = rememberCollectionSort("library")
     val sortedTracks = remember(tracks, sort.value) { sort.value.tracks(tracks) }
@@ -1425,6 +1524,7 @@ class MainActivity : ComponentActivity() {
         CollectionSort.TITLE_DESC -> playlists.sortedByDescending { it.name.lowercase(java.util.Locale.ROOT) }
         else -> playlists
     }
+    var playlistFilesMenu by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("All") }
     val categories = listOf("All") + downloadCategories
     LaunchedEffect(categories) {
@@ -1444,6 +1544,22 @@ class MainActivity : ComponentActivity() {
                         Text("Your library.", color = PipesPalette.Heading, fontSize = 32.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         IconButton(onClick = onCreatePlaylist) { Icon(Icons.Default.PlaylistAdd, "Create playlist or album", tint = Ink) }
+                        Box {
+                            IconButton(onClick = { playlistFilesMenu = true }, enabled = !playlistFileBusy) {
+                                Icon(Icons.Default.MoreVert, "Playlist files", tint = Ink)
+                            }
+                            DropdownMenu(playlistFilesMenu, { playlistFilesMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Back up playlists") },
+                                    enabled = playlists.isNotEmpty(),
+                                    onClick = { playlistFilesMenu = false; onBackupPlaylists() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import playlist file") },
+                                    onClick = { playlistFilesMenu = false; onImportPlaylists() },
+                                )
+                            }
+                        }
                     }
                     Text("${tracks.size} liked songs · ${playlists.count { !it.isAlbum }} playlists · ${playlists.count { it.isAlbum }} albums", color = Muted,
                         fontSize = 12.sp, modifier = Modifier.padding(top = PipesSpace.ArtworkText))
@@ -1664,6 +1780,9 @@ class MainActivity : ComponentActivity() {
     onRemoveArtwork: () -> Unit,
     onDownload: () -> Unit,
     spotifyRefreshing: Boolean,
+    playlistFileBusy: Boolean,
+    onShare: () -> Unit,
+    onLinkAudio: (MusicTrack) -> Unit,
     onRefreshSpotify: () -> Unit,
 ) {
     val sort = rememberCollectionSort("playlist:${playlist.name}")
@@ -1671,6 +1790,7 @@ class MainActivity : ComponentActivity() {
     val states = LocalDownloadStates.current
     val offlineTracks = playlist.tracks.filter { states[it.id] == DownloadState.SAVED || com.nazcarbon.music.data.OfflinePlayback.isLocal(it) }
     val sortedTracks = sort.value.tracks(if (offlineOnly) offlineTracks else playlist.tracks)
+    val playableTracks = sortedTracks.filterNot(PlaylistFiles::needsAudio)
     val saved = offlineTracks.size
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -1678,6 +1798,9 @@ class MainActivity : ComponentActivity() {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(playlist.name, color = PipesPalette.Heading, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onShare, enabled = !playlistFileBusy) {
+                Icon(Icons.Default.Share, if (playlist.isAlbum) "Share album" else "Share playlist", tint = Ink)
+            }
             IconButton(onClick = { editing = true }, enabled = !artworkBusy) { Icon(Icons.Default.Edit, "Edit collection", tint = Ink) }
             IconButton(onClick = { deleting = true }, enabled = !artworkBusy) { Icon(Icons.Default.Delete, "Delete collection", tint = Ink) }
         }
@@ -1692,8 +1815,8 @@ class MainActivity : ComponentActivity() {
         }
         PlaylistArtworkEditor(playlist, artworkBusy, onChooseArtwork, onRemoveArtwork)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            TextButton(onClick = { sortedTracks.firstOrNull()?.let { onPlay(it, sortedTracks) } }, enabled = sortedTracks.isNotEmpty()) { Text("Play all") }
-            TextButton(onClick = onDownload, enabled = playlist.tracks.isNotEmpty()) {
+            TextButton(onClick = { playableTracks.firstOrNull()?.let { onPlay(it, playableTracks) } }, enabled = playableTracks.isNotEmpty()) { Text("Play all") }
+            TextButton(onClick = onDownload, enabled = playlist.tracks.any { !PlaylistFiles.needsAudio(it) }) {
                 Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("Download all")
             }
             CollectionSortButton(sort)
@@ -1716,8 +1839,15 @@ class MainActivity : ComponentActivity() {
             Text("No downloaded songs yet. Choose Download all to save this collection for offline playback.", color = Muted, modifier = Modifier.padding(PipesSpace.Page))
         } else LazyColumn {
             items(sortedTracks, key = { it.id }) { track ->
+                val needsAudio = PlaylistFiles.needsAudio(track)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
+                    if (needsAudio) {
+                        Column(Modifier.weight(1f).padding(start = 24.dp)) {
+                            Text(track.title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Local audio needed", color = Muted, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { onLinkAudio(track) }) { Text("Link audio") }
+                    } else Box(Modifier.weight(1f)) {
                         TrackRow(track, current?.id == track.id && playing, false, { onPlay(it, sortedTracks) }, {}, onRadio, onSave)
                     }
                     IconButton(onClick = { onRemoveTracks(setOf(track.id)) }) {
