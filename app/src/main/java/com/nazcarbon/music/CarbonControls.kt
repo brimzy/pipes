@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -108,18 +109,19 @@ internal fun CarbonPlayButton(playing: Boolean, buffering: Boolean, onClick: () 
     val compression = animateFloatAsState(if (pressed) .94f else 1f,
         spring(dampingRatio = .85f, stiffness = 650f), label = "transport press")
     val morph = animateFloatAsState(if (playing) 1f else 0f, tween(220), label = "play pause morph")
+    val shape = RoundedCornerShape(20.dp)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     IconButton(onClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); onClick() }, interactionSource = interactions,
         modifier = Modifier.size(72.dp).hoverable(interactions)
             .semantics { contentDescription = if (playing) "Pause" else "Play" }) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             scaleX = compression.value; scaleY = compression.value
-        }.shadow(if (pressed) 4.dp else 16.dp, CircleShape,
+        }.shadow(if (pressed) 4.dp else 16.dp, shape,
             ambientColor = PipesPalette.Text.copy(alpha = .16f),
             spotColor = Color.Black.copy(alpha = .5f))
             .background(Brush.linearGradient(listOf(
                 PipesPalette.White, PipesPalette.Text, Color(0xFFB8B8B8),
-            )), CircleShape).clip(CircleShape), contentAlignment = Alignment.Center) {
+            )), shape).clip(shape), contentAlignment = Alignment.Center) {
             Crossfade(targetState = buffering, animationSpec = tween(160), label = "transport buffering") { busy ->
                 if (busy) CircularProgressIndicator(Modifier.size(28.dp), color = PipesPalette.Background, strokeWidth = 2.dp)
                 else Canvas(Modifier.size(36.dp)) {

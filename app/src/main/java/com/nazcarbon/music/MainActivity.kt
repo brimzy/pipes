@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -98,6 +99,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1135,10 +1137,13 @@ class MainActivity : ComponentActivity() {
                         else notice = "This song is not in the upcoming queue"
                     }
                 }) {
+                val showDock = page != "Now playing" || LocalConfiguration.current.screenHeightDp >= 440
                 Surface(Modifier.fillMaxSize(), color = Carbon) {
                     Box(Modifier.fillMaxSize()) {
-                    PlayerBackdrop(current?.thumbnailUrl.orEmpty(), Modifier.matchParentSize())
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    BendPanel(page.takeIf { showDock }.orEmpty(), Modifier.matchParentSize(), current?.thumbnailUrl.orEmpty())
+                    Column(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f)) {
                             AnimatedVisibility(page !in listOf("Now playing", "Settings"),
                                 enter = fadeIn(tween(220)) + expandVertically(tween(280, easing = FastOutSlowInEasing)),
@@ -1292,31 +1297,35 @@ class MainActivity : ComponentActivity() {
                         }
                         AnimatedVisibility(page != "Now playing", enter = fadeIn(tween(200)) + expandVertically(tween(280)),
                             exit = fadeOut(tween(120)) + shrinkVertically(tween(240))) {
-                            Column {
-                                current?.let { track ->
-                                    CurrentSongBar(track, isPlaying, position, duration, seekable, buffering,
-                                        { mediaPlayer?.seekTo(it) },
-                                        ::openPlayer,
-                                        { mediaPlayer?.let { player -> if (player.isPlaying) player.pause() else player.play() } },
-                                        ::closePlayback, { skipTrack(-1) }, { skipTrack(1) }, mediaPlayer?.hasNextMediaItem() == true)
+                            current?.let { track ->
+                                CurrentSongBar(track, isPlaying, position, duration, seekable, buffering,
+                                    { mediaPlayer?.seekTo(it) },
+                                    ::openPlayer,
+                                    { mediaPlayer?.let { player -> if (player.isPlaying) player.pause() else player.play() } },
+                                    ::closePlayback, { skipTrack(-1) }, { skipTrack(1) }, mediaPlayer?.hasNextMediaItem() == true)
+                            }
+                        }
+                        if (showDock) NavigationDock(page) { destination ->
+                            when (destination) {
+                                "Search" -> if (page != "Search") search("")
+                                "Home" -> {
+                                    selectedTracks = emptyList()
+                                    homeRefreshRequest++
+                                    page = "Home"
                                 }
-                                NavigationDock(page) { destination ->
-                                    when (destination) {
-                                        "Search" -> if (page != "Search") search("")
-                                        "Home" -> {
-                                            selectedTracks = emptyList()
-                                            homeRefreshRequest++
-                                            page = "Home"
-                                        }
-                                        else -> page = destination
-                                    }
-                                }
+                                else -> page = destination
                             }
                         }
                     }
+                    }
+                    val collectionBottom = when {
+                        !showDock -> 80.dp
+                        page == "Now playing" -> DockClearance + 16.dp
+                        else -> DockClearance + 90.dp
+                    }
                     CollectionAddAnimation(collectionAdded, { collectionAdded = null },
-                        Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = if (page == "Now playing") 80.dp else DockClearance + 90.dp))
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (page == "Now playing") 8.dp else DockClearance))
+                        Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = collectionBottom))
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (showDock) DockClearance + 8.dp else 8.dp))
                     }
                 }
                 }
@@ -2187,20 +2196,20 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Now playing", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { feedback(onClose) }) { Icon(Icons.Default.KeyboardArrowDown, "Minimize player", tint = Ink) }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("NOW PLAYING", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                }
                 IconButton(onClick = { feedback(onStop) }) { Icon(Icons.Default.Close, "Stop playback and close player", tint = Ink) }
             }
             HorizontalPager(
                 state = pager,
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .then(if (showLyrics || pager.targetPage == 1) Modifier else Modifier.heightIn(max = 304.dp))
                     .padding(vertical = if (compact) 8.dp else 12.dp),
             ) { panel ->
                 if (panel == 0) {
                     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val artworkSize = minOf(maxWidth, maxHeight, 380.dp).coerceAtLeast(0.dp)
+                        val artworkSize = minOf(maxWidth * .7f, maxHeight, 280.dp).coerceAtLeast(0.dp)
                         if (artworkSize > 0.dp) PlayerArtwork(track, Modifier.size(artworkSize))
                     }
                 } else if (pager.currentPage == 1 || pager.targetPage == 1) {
@@ -2211,17 +2220,24 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
             }
             Row(Modifier.fillMaxWidth().trackSwipe(track.id, hasNext, previous, next),
                 verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, color = PipesPalette.SongTitle, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp).clickable { onArtist() })
-                }
-                TextButton(onClick = {
-                    feedback { scope.launch { pager.animateScrollToPage(if (showLyrics) 0 else 1) } }
-                }) {
+                TextButton(
+                    onClick = { feedback { scope.launch { pager.animateScrollToPage(if (showLyrics) 0 else 1) } } },
+                    modifier = Modifier.width(68.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ) {
                     Text(if (showLyrics) "Artwork" else "Lyrics", color = if (showLyrics) PipesPalette.Cyan else Ink)
                 }
-                IconButton(onClick = { feedback(onLike) }) { Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    if (liked) "Unlike song" else "Like song", tint = if (liked) PipesPalette.Favorite else Ink) }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(track.title, color = PipesPalette.SongTitle, fontSize = 22.sp, lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, color = Muted, fontSize = 15.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).clickable { onArtist() })
+                }
+                Box(Modifier.width(68.dp), contentAlignment = Alignment.Center) {
+                    IconButton(onClick = { feedback(onLike) }) { Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        if (liked) "Unlike song" else "Like song", tint = if (liked) PipesPalette.Favorite else Ink) }
+                }
             }
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

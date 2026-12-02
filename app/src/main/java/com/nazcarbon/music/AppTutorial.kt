@@ -190,7 +190,7 @@ private fun TutorialNavigationPractice() {
     var page by rememberSaveable { mutableStateOf("Home") }
     TutorialPracticeSurface {
         Text("Try the tabs", style = MaterialTheme.typography.titleSmall)
-        NavigationDock(page) { page = it }
+        NavigationDock(page, standalone = true) { page = it }
         Text(when (page) {
             "Home" -> "Home · music shaped by your playing song and liked artists."
             "Search" -> "Search · songs, artists, YouTube links, and Spotify links."
