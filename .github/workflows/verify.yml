@@ -47,7 +47,7 @@ jobs:
           rustup override set 1.100.0
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
-          sdkmanager "ndk;28.2.13676358"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
       - name: Run unit tests, build, and lint
         run: |
