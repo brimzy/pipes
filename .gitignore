@@ -18,3 +18,5 @@ ios/build/
 *.keystore
 *.p12
 *.pfx
+
+/native/spectrum/target/

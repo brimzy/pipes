@@ -4,10 +4,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val rustLibraries = layout.buildDirectory.dir("generated/rust/jniLibs")
+
 android {
     namespace = "com.nazcarbon.music"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    ndkVersion = "28.2.13676358"
 
     signingConfigs {
         create("release") {
@@ -38,6 +41,8 @@ android {
         }
     }
 
+    sourceSets.getByName("main").jniLibs.srcDir(rustLibraries)
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -45,6 +50,24 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+val buildRustSpectrum by tasks.registering(Exec::class) {
+    val crate = rootProject.layout.projectDirectory.dir("native/spectrum")
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    inputs.files(crate.file("Cargo.toml"), crate.file("Cargo.lock"), crate.dir("src"))
+    inputs.property("ndkVersion", android.ndkVersion.orEmpty())
+    outputs.dir(rustLibraries)
+    workingDir(crate)
+    environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("rust").get().asFile.absolutePath)
+    doFirst {
+        environment("ANDROID_NDK_HOME", ndk.get().asFile.absolutePath)
+    }
+    commandLine("cargo", "ndk", "--platform", "26",
+        "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64", "-t", "x86",
+        "-o", rustLibraries.get().asFile.absolutePath, "build", "--release", "--locked")
+}
+
+tasks.named("preBuild") { dependsOn(buildRustSpectrum) }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     testLogging {

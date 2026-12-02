@@ -136,7 +136,12 @@ To report a vulnerability, use the repository's private security reporting featu
 
 ## Build
 
-**Requirements:** JDK 17+, Gradle 8.14.4, Android SDK 36, and Android Build Tools 36.0.0. Configure `ANDROID_HOME` or `sdk.dir` in `local.properties` for your SDK.
+**Requirements:** JDK 17+, Gradle 8.14.4, Android SDK 36, and Android Build Tools 36.0.0. Configure `ANDROID_HOME` or `sdk.dir` in `local.properties` for your SDK. Android builds also use NDK 28.2.13676358 and Rust with `cargo-ndk` 4.1.2 for the spectrum analyzer. The release uses Rust 1.100.0.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+```
 
 ```bash
 git clone https://github.com/brimzy/pipes.git

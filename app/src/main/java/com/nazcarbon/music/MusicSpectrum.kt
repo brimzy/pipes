@@ -22,9 +22,11 @@ internal class MusicSpectrum(private val sampleRate: Int) {
         filled = (filled + 1).coerceAtMost(count)
         if (++hop < count / 2 || filled < count) return false
         hop = 0
-        power.fill(0.0)
-        transform(left)
-        transform(right)
+        if (!NativeSpectrum.calculate(left, right, cursor, power)) {
+            power.fill(0.0)
+            transform(left)
+            transform(right)
+        }
         val low = max(40.0, sampleRate.toDouble() / count)
         val high = min(16000.0, sampleRate / 2.0)
         for (band in bands.indices) {
