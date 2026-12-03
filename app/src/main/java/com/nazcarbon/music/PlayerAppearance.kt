@@ -1,5 +1,6 @@
 package com.nazcarbon.music
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -22,13 +23,11 @@ import com.nazcarbon.music.ui.theme.PipesPalette as P
 @Composable
 internal fun PlayerBackdrop(artwork: String, modifier: Modifier = Modifier) {
     Box(modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(P.Background)) {
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            listOf(P.Dock, P.Background, P.Dock))))
         Crossfade(artwork, animationSpec = tween(600), label = "artwork atmosphere") { url ->
-            if (url.isNotBlank()) {
+            if (url.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ArtworkImage(url, null,
                     Modifier.fillMaxSize().blur(64.dp, BlurredEdgeTreatment.Unbounded),
-                    contentScale = ContentScale.Crop, alpha = .48f)
+                    contentScale = ContentScale.Crop, alpha = .48f, showPlaceholder = false)
             }
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
@@ -43,12 +42,8 @@ internal fun Modifier.playerSurface(shape: Shape, elevation: Dp = 16.dp): Modifi
     shadow(elevation, shape, clip = false,
         ambientColor = Color.Black.copy(alpha = .30f),
         spotColor = Color.Black.copy(alpha = .50f))
-        .background(Brush.linearGradient(listOf(
-            P.Raised.copy(alpha = .72f), P.Dock.copy(alpha = .84f),
-        )), shape)
-        .border(1.dp, Brush.linearGradient(listOf(
-            P.White.copy(alpha = .14f), P.White.copy(alpha = .025f),
-        )), shape)
+        .background(P.Background, shape)
+        .border(1.dp, P.Line, shape)
         .clip(shape)
 
 @Composable

@@ -15,6 +15,7 @@ internal fun ArtworkImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     alpha: Float = 1f,
+    showPlaceholder: Boolean = true,
 ) {
     val context = LocalContext.current
     val url = remember(model) { normalizeArtworkUrl(model) }
@@ -27,12 +28,16 @@ internal fun ArtworkImage(
             attempt++
         }
     }
-    val request = remember(url, attempt, context) {
+    val request = remember(url, attempt, context, showPlaceholder) {
         ImageRequest.Builder(context).data(url.takeIf { it.isNotEmpty() })
             .setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
-            .placeholder(android.R.drawable.ic_menu_gallery)
-            .error(android.R.drawable.ic_menu_gallery)
-            .fallback(android.R.drawable.ic_menu_gallery)
+            .apply {
+                if (showPlaceholder) {
+                    placeholder(android.R.drawable.ic_menu_gallery)
+                    error(android.R.drawable.ic_menu_gallery)
+                    fallback(android.R.drawable.ic_menu_gallery)
+                }
+            }
             .build()
     }
     key(url, attempt) {

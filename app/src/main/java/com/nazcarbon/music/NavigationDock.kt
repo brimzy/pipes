@@ -14,11 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -98,11 +96,11 @@ internal fun BendPanel(page: String, modifier: Modifier, artwork: String = "") {
             quadraticTo(0f, 0f, radius, 0f)
             close()
         }
-        drawPath(outline, Brush.verticalGradient(listOf(Color(0xFF202026), Color(0xFF17171B))))
+        drawPath(outline, P.Background)
         clipPath(outline) { this@drawWithContent.drawContent() }
-        drawPath(outline, P.White.copy(alpha = .11f), style = Stroke(1.dp.toPx()))
+        drawPath(outline, P.Line.copy(alpha = .7f), style = Stroke(1.dp.toPx()))
     }) {
-        if (artwork.isNotBlank()) PlayerBackdrop(artwork, Modifier.matchParentSize().alpha(.18f))
+        if (artwork.isNotBlank()) PlayerBackdrop(artwork, Modifier.matchParentSize())
     }
 }
 

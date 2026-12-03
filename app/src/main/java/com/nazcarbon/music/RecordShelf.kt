@@ -34,10 +34,11 @@ import com.nazcarbon.music.ui.theme.PipesPalette
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.fillMaxSize(.84f).background(PipesPalette.Dock, RoundedCornerShape(26.dp)))
                     Box(Modifier.fillMaxSize(.60f).background(PipesPalette.Background, RoundedCornerShape(22.dp)))
-                    Box(Modifier.fillMaxSize(.26f).background(PipesPalette.White, RoundedCornerShape(12.dp)))
+                    Box(Modifier.fillMaxSize(.26f).background(PipesPalette.Card, RoundedCornerShape(12.dp)))
                 }
             } else {
-                ArtworkImage(artwork, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                ArtworkImage(artwork, description, Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop, showPlaceholder = false)
             }
         }
     }

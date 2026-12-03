@@ -9,20 +9,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
@@ -116,14 +112,9 @@ internal fun CarbonPlayButton(playing: Boolean, buffering: Boolean, onClick: () 
             .semantics { contentDescription = if (playing) "Pause" else "Play" }) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             scaleX = compression.value; scaleY = compression.value
-        }.shadow(if (pressed) 4.dp else 16.dp, shape,
-            ambientColor = PipesPalette.Text.copy(alpha = .16f),
-            spotColor = Color.Black.copy(alpha = .5f))
-            .background(Brush.linearGradient(listOf(
-                PipesPalette.White, PipesPalette.Text, Color(0xFFB8B8B8),
-            )), shape).clip(shape), contentAlignment = Alignment.Center) {
+        }.playerSurface(shape, if (pressed) 4.dp else 16.dp), contentAlignment = Alignment.Center) {
             Crossfade(targetState = buffering, animationSpec = tween(160), label = "transport buffering") { busy ->
-                if (busy) CircularProgressIndicator(Modifier.size(28.dp), color = PipesPalette.Background, strokeWidth = 2.dp)
+                if (busy) CircularProgressIndicator(Modifier.size(28.dp), color = PipesPalette.Text, strokeWidth = 2.dp)
                 else Canvas(Modifier.size(36.dp)) {
                     val t = morph.value
                     fun mix(a: Float, b: Float) = (a + (b - a) * t) * size.width / 36f
@@ -135,7 +126,7 @@ internal fun CarbonPlayButton(playing: Boolean, buffering: Boolean, onClick: () 
                             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                         }
                         path.close()
-                        drawPath(path, PipesPalette.Background)
+                        drawPath(path, PipesPalette.Text)
                     }
                     polygon(listOf(Offset(10f, 6f), Offset(20f, 12f), Offset(20f, 24f), Offset(10f, 30f)),
                         listOf(Offset(10f, 8f), Offset(15f, 8f), Offset(15f, 28f), Offset(10f, 28f)))
