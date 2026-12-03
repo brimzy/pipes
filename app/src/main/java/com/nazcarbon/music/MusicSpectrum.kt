@@ -11,6 +11,13 @@ internal class MusicSpectrum(private val sampleRate: Int) {
     private val power = DoubleArray(count / 2)
     private val window = DoubleArray(count) { .5 - .5 * cos(2 * PI * it / (count - 1)) }
     private val bands = FloatArray(48)
+    private val low = max(40.0, sampleRate.toDouble() / count)
+    private val high = min(16000.0, sampleRate / 2.0)
+    private val bandEdges = DoubleArray(bands.size + 1) { band ->
+        low * (high / low).pow(band / bands.size.toDouble()) * count / sampleRate
+    }
+    private val firstBins = IntArray(bands.size) { floor(bandEdges[it]).toInt().coerceIn(1, power.lastIndex) }
+    private val lastBins = IntArray(bands.size) { ceil(bandEdges[it + 1]).toInt().coerceIn(firstBins[it], power.lastIndex) }
     private var cursor = 0
     private var filled = 0
     private var hop = 0
@@ -27,13 +34,9 @@ internal class MusicSpectrum(private val sampleRate: Int) {
             transform(left)
             transform(right)
         }
-        val low = max(40.0, sampleRate.toDouble() / count)
-        val high = min(16000.0, sampleRate / 2.0)
         for (band in bands.indices) {
-            val from = low * (high / low).pow(band / bands.size.toDouble())
-            val to = low * (high / low).pow((band + 1) / bands.size.toDouble())
-            val first = floor(from * count / sampleRate).toInt().coerceIn(1, power.lastIndex)
-            val last = ceil(to * count / sampleRate).toInt().coerceIn(first, power.lastIndex)
+            val first = firstBins[band]
+            val last = lastBins[band]
             var peak = 0.0
             for (bin in first..last) peak = max(peak, power[bin])
             val magnitude = sqrt(peak / 2) * 4 / count

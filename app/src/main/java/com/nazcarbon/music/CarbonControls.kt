@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nazcarbon.music.ui.theme.PipesPalette
@@ -48,7 +49,7 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
         interactionSource = interactions, modifier = Modifier.fillMaxWidth().hoverable(interactions),
         thumb = { Spacer(Modifier.size(0.dp)) },
         track = { state ->
-            Spacer(Modifier.fillMaxWidth().height(if (compact) 24.dp else 60.dp).drawWithCache {
+            Spacer(Modifier.fillMaxWidth().height(if (compact) 24.dp else 60.dp).graphicsLayer().drawWithCache {
                 val count = (size.width / 3.dp.toPx()).toInt().coerceAtLeast(1)
                 val bars = List(count) { i ->
                     val x = (i + .5f) * size.width / count
@@ -56,15 +57,25 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
                     val height = 4.dp.toPx() + 26.dp.toPx() * envelope * (.35f + .65f * sin(i * 1.71f).let { it * it })
                     Offset(x, (size.height - height) / 2) to Offset(x, (size.height + height) / 2)
                 }
-                val radius = (20 + 24 * light).dp.toPx()
                 val width = 1.3.dp.toPx()
+                val glowRadius = 20.dp.toPx()
+                val cursorGlow = Brush.radialGradient(
+                    listOf(PipesPalette.Text, Color.Transparent), center = Offset.Zero, radius = glowRadius,
+                )
                 onDrawBehind {
+                    val interactionLight = light
+                    val glowScale = 1f + 1.2f * interactionLight
+                    val radius = glowRadius * glowScale
                     val levels = audioLevels.value
                     val fraction = ((state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
                     val cursor = size.width * fraction
                     if (enabled) {
-                        drawCircle(Brush.radialGradient(listOf(PipesPalette.Text.copy(alpha = .12f + .18f * light), Color.Transparent),
-                            center = Offset(cursor, size.height / 2), radius = radius), radius, Offset(cursor, size.height / 2))
+                        withTransform({
+                            translate(cursor, size.height / 2)
+                            scale(glowScale, glowScale, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(cursorGlow, glowRadius, Offset.Zero, alpha = .12f + .18f * interactionLight)
+                        }
                     }
                     if (compact) {
                         val y = size.height / 2
@@ -72,7 +83,7 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
                         if (enabled && cursor > 0f) drawLine(PipesPalette.Text,
                             Offset(0f, y), Offset(cursor, y), 2.dp.toPx(), StrokeCap.Round)
                     } else for ((start, end) in bars) {
-                        val glow = if (enabled) light * (1f - abs(start.x - cursor) / radius).coerceIn(0f, 1f) else 0f
+                        val glow = if (enabled) interactionLight * (1f - abs(start.x - cursor) / radius).coerceIn(0f, 1f) else 0f
                         val base = if (start.x <= cursor) PipesPalette.Text else PipesPalette.Text.copy(alpha = .22f)
                         val color = androidx.compose.ui.graphics.lerp(base, PipesPalette.Text, glow)
                         val bandPosition = (start.x / size.width) * (levels.size - 1)
@@ -162,8 +173,9 @@ internal fun PlayerSeekControls(position: Long, duration: Long, seekable: Boolea
                 drag = null
             }, compact = compact, playing = playing && drag == null && pending == null)
     }
-    val elapsed = time(progress.toLong())
-    val total = if (duration > 0) time(duration) else "--:--"
+    val seconds = progress.toLong() / 1000
+    val elapsed = remember(seconds) { time(seconds * 1000) }
+    val total = remember(duration) { if (duration > 0) time(duration) else "--:--" }
     if (compact) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

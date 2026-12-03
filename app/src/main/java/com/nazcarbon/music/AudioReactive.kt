@@ -7,7 +7,8 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.pow
 import androidx.lifecycle.repeatOnLifecycle
 
 internal object AudioLevels {
@@ -56,20 +57,34 @@ internal class ReactiveAudioProcessor : BaseAudioProcessor() {
 
 @Composable
 internal fun rememberAudioLevels(active: Boolean): State<FloatArray> {
-    val levels = remember { mutableStateOf(FloatArray(48)) }
+    val silence = remember { FloatArray(48) }
+    val levels = remember { mutableStateOf(silence) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(active, lifecycle) {
-        if (!active) { levels.value = FloatArray(48); return@LaunchedEffect }
+        if (!active) {
+            levels.value = silence
+            return@LaunchedEffect
+        }
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-          while (true) {
-            val live = System.nanoTime() - AudioLevels.updatedAt < 500_000_000L
-            val target = if (live) AudioLevels.frame else FloatArray(48)
-            levels.value = FloatArray(48) { i ->
-                val old = levels.value[i]
-                old + (target[i] - old) * if (target[i] > old) .8f else .10f
+            val smoothed = FloatArray(silence.size)
+            var previousFrame = withFrameNanos { it }
+            while (true) {
+                val frameTime = withFrameNanos { it }
+                val elapsed = ((frameTime - previousFrame) / 16_666_667f).coerceIn(0f, 4f)
+                previousFrame = frameTime
+                val attack = 1f - .2f.pow(elapsed)
+                val decay = 1f - .9f.pow(elapsed)
+                val target = if (System.nanoTime() - AudioLevels.updatedAt < 500_000_000L) AudioLevels.frame else silence
+                val current = levels.value
+                var changed = false
+                for (i in smoothed.indices) {
+                    val delta = target[i] - current[i]
+                    smoothed[i] = if (abs(delta) < .001f) target[i]
+                        else current[i] + delta * if (delta > 0f) attack else decay
+                    changed = changed || smoothed[i] != current[i]
+                }
+                if (changed) levels.value = smoothed.copyOf()
             }
-            delay(16)
-          }
         }
     }
     return levels

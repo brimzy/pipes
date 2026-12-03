@@ -12,6 +12,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -23,7 +27,7 @@ internal fun PlayerBackdrop(artwork: String, modifier: Modifier = Modifier) {
         Crossfade(artwork, animationSpec = tween(600), label = "artwork atmosphere") { url ->
             if (url.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ArtworkImage(url, null,
-                    Modifier.fillMaxSize().blur(64.dp, BlurredEdgeTreatment.Unbounded),
+                    Modifier.fillMaxSize().artworkBlur(64.dp),
                     contentScale = ContentScale.Crop, alpha = .48f, showPlaceholder = false)
             }
         }
@@ -33,6 +37,27 @@ internal fun PlayerBackdrop(artwork: String, modifier: Modifier = Modifier) {
             P.Background.copy(alpha = .78f),
         ))))
     }
+}
+
+// Blur a quarter-resolution layer, then scale it to fill the original bounds.
+internal fun Modifier.artworkBlur(radius: Dp): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    val downsample = 4
+    return layout { measurable, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val artwork = measurable.measure(Constraints.fixed(
+            (width / downsample).coerceAtLeast(1),
+            (height / downsample).coerceAtLeast(1),
+        ))
+        layout(width, height) {
+            artwork.placeWithLayer(0, 0) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = width.toFloat() / artwork.width
+                scaleY = height.toFloat() / artwork.height
+            }
+        }
+    }.blur(radius / downsample, BlurredEdgeTreatment.Unbounded)
 }
 
 internal fun Modifier.playerSurface(shape: Shape, elevation: Dp = 16.dp): Modifier =
@@ -51,7 +76,7 @@ internal fun PlayerStars(playing: Boolean, modifier: Modifier = Modifier) {
             }
         }
     }
-    androidx.compose.foundation.Canvas(modifier) {
+    androidx.compose.foundation.Canvas(modifier.graphicsLayer()) {
         val t = phase.value * kotlin.math.PI.toFloat() * 2f
         repeat(36) { i ->
             val x = ((i * .6180339f) % 1f) * size.width

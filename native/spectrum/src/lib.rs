@@ -13,7 +13,8 @@ struct Spectrum {
     scratch: Vec<Complex<f64>>,
     input: Vec<Complex<f64>>,
     window: Vec<f64>,
-    samples: Vec<f32>,
+    left: Vec<f32>,
+    right: Vec<f32>,
     power: Vec<f64>,
 }
 
@@ -27,22 +28,25 @@ impl Spectrum {
             window: (0..SIZE)
                 .map(|i| 0.5 - 0.5 * (TAU * i as f64 / (SIZE - 1) as f64).cos())
                 .collect(),
-            samples: vec![0.0; SIZE],
+            left: vec![0.0; SIZE],
+            right: vec![0.0; SIZE],
             power: vec![0.0; SIZE / 2],
         }
     }
 
-    fn accumulate(&mut self, cursor: usize) {
+    fn transform(&mut self, cursor: usize) {
+        // Pack two real channels into one complex FFT.
         for (i, bin) in self.input.iter_mut().enumerate() {
-            *bin = Complex::new(
-                f64::from(self.samples[(cursor + i) % SIZE]) * self.window[i],
-                0.0,
-            );
+            let index = (cursor + i) % SIZE;
+            *bin = Complex::new(f64::from(self.left[index]), f64::from(self.right[index]))
+                * self.window[i];
         }
         self.fft
             .process_with_scratch(&mut self.input, &mut self.scratch);
-        for (power, bin) in self.power.iter_mut().zip(&self.input) {
-            *power += bin.norm_sqr();
+        self.power[0] = self.input[0].norm_sqr();
+        // The mirrored bins cancel the cross term, leaving combined stereo power.
+        for i in 1..self.power.len() {
+            self.power[i] = (self.input[i].norm_sqr() + self.input[SIZE - i].norm_sqr()) * 0.5;
         }
     }
 }
@@ -65,11 +69,9 @@ pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_transform(
     }
     let result = SPECTRUM.with(|analyzer| {
         let mut analyzer = analyzer.borrow_mut();
-        analyzer.power.fill(0.0);
-        for channel in [left, right] {
-            env.get_float_array_region(channel, 0, &mut analyzer.samples)?;
-            analyzer.accumulate(cursor as usize);
-        }
+        env.get_float_array_region(left, 0, &mut analyzer.left)?;
+        env.get_float_array_region(right, 0, &mut analyzer.right)?;
+        analyzer.transform(cursor as usize);
         env.set_double_array_region(output, 0, &analyzer.power)
     });
     if result.is_ok() {
@@ -84,22 +86,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accumulates_stereo_power_at_the_expected_bin_for_a_wrapped_window() {
+    fn separates_stereo_frequencies_in_a_wrapped_window() {
         let mut spectrum = Spectrum::new();
         let cursor = 317;
         let bin = 43;
+        let other_bin = 117;
         for i in 0..SIZE {
-            spectrum.samples[(cursor + i) % SIZE] =
-                (TAU * bin as f64 * i as f64 / SIZE as f64).sin() as f32;
+            let index = (cursor + i) % SIZE;
+            spectrum.left[index] = (TAU * bin as f64 * i as f64 / SIZE as f64).sin() as f32;
+            spectrum.right[index] =
+                (0.5 * (TAU * other_bin as f64 * i as f64 / SIZE as f64).cos()) as f32;
         }
-        spectrum.accumulate(cursor);
-        spectrum
-            .samples
-            .iter_mut()
-            .for_each(|sample| *sample *= 0.5);
-        spectrum.accumulate(cursor);
-        let peak = spectrum.power.iter().copied().fold(0.0, f64::max);
-        assert_eq!(peak, spectrum.power[bin]);
-        assert!((peak.sqrt() - (SIZE - 1) as f64 / 4.0 * 1.25_f64.sqrt()).abs() < 0.01);
+        spectrum.transform(cursor);
+        let expected = (SIZE - 1) as f64 / 4.0;
+        assert!((spectrum.power[bin].sqrt() - expected).abs() < 0.01);
+        assert!((spectrum.power[other_bin].sqrt() - expected * 0.5).abs() < 0.01);
     }
 }

@@ -15,8 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -62,7 +60,7 @@ internal fun FeaturedMusicCarousel(tracks: List<MusicTrack>, current: MusicTrack
                 ) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.15f).background(P.Dock)) {
                         ArtworkImage(track.thumbnailUrl, null, Modifier.matchParentSize()
-                            .blur(40.dp, BlurredEdgeTreatment.Unbounded), contentScale = ContentScale.Crop, alpha = .55f)
+                            .artworkBlur(40.dp), contentScale = ContentScale.Crop, alpha = .55f)
                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
                             P.Background.copy(alpha = .12f), P.Background.copy(alpha = .88f)))))
                         Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
