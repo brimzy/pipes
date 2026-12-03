@@ -72,7 +72,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.animation.*
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -144,7 +143,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.first
 
 private val Panel = PipesPalette.Card
 private val Raised = PipesPalette.Raised
@@ -1139,22 +1137,28 @@ class MainActivity : ComponentActivity() {
                 val showDock = page != "Now playing" || LocalConfiguration.current.screenHeightDp >= 440
                 Surface(Modifier.fillMaxSize(), color = PipesPalette.Dock, contentColor = PipesPalette.Text) {
                     Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+                    // Keep the panel at a fixed size while the keyboard resizes the content.
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
                         .padding(horizontal = 12.dp, vertical = 8.dp)) {
                     BendPanel(page.takeIf { showDock }.orEmpty(), Modifier.matchParentSize(), current?.thumbnailUrl.orEmpty())
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().imePadding()) {
                         Column(Modifier.weight(1f)) {
                             AnimatedVisibility(page !in listOf("Now playing", "Settings"),
-                                enter = fadeIn(tween(220)) + expandVertically(tween(280, easing = FastOutSlowInEasing)),
+                                enter = if (page == "Search") EnterTransition.None
+                                else fadeIn(tween(220)) + expandVertically(tween(280, easing = FastOutSlowInEasing)),
                                 exit = fadeOut(tween(120)) + shrinkVertically(tween(240, easing = FastOutSlowInEasing))) {
                                 Header(query, ::search, page, { openAudio.launch(arrayOf("audio/*")) }, { settingsOrigin = page; page = "Settings" })
                             }
                             if (tutorial.practicing) TutorialPracticeBar(tutorial, current != null)
                             AnimatedContent(targetState = page, modifier = Modifier.weight(1f),
                                 transitionSpec = {
-                                    (fadeIn(tween(260, delayMillis = 50)) + slideInVertically(tween(320, easing = LinearOutSlowInEasing)) { it / 24 })
-                                        .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(220)) { -it / 48 })
-                                        .using(null)
+                                    if (targetState == "Search" || initialState == "Search") {
+                                        (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                    } else {
+                                        (fadeIn(tween(260, delayMillis = 50)) + slideInVertically(tween(320, easing = LinearOutSlowInEasing)) { it / 24 })
+                                            .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(220)) { -it / 48 })
+                                            .using(null)
+                                    }
                                 }, label = "page transition") { visiblePage ->
                             if (visiblePage == "Now playing" && current != null) {
                                 NowPlaying(
@@ -1388,14 +1392,9 @@ class MainActivity : ComponentActivity() {
 @Composable private fun Header(query: String, onSearch: (String) -> Unit, page: String, onOpenAudio: () -> Unit, onSettings: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    val searchVisibility = remember { MutableTransitionState(false) }
-    searchVisibility.targetState = page == "Search" || page == "Artist Search"
+    val showSearch = page == "Search" || page == "Artist Search"
     LaunchedEffect(page) {
-        if (page == "Search") {
-            snapshotFlow { searchVisibility.isIdle && searchVisibility.currentState }.first { it }
-            focus.requestFocus()
-            keyboard?.show()
-        }
+        if (page == "Search" && focus.requestFocus()) keyboard?.show()
     }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1405,28 +1404,25 @@ class MainActivity : ComponentActivity() {
             IconButton(onClick = { keyboard?.hide(); onSettings() }) { Icon(Icons.Default.Settings, "App settings", tint = Muted) }
             IconButton(onClick = onOpenAudio) { Icon(Icons.Default.FolderOpen, "Open local audio, including lossless FLAC and WAV", tint = Muted) }
         }
-        AnimatedVisibility(visibleState = searchVisibility,
-            enter = expandVertically(tween(280, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) + fadeIn(tween(220, 60)),
-            exit = shrinkVertically(tween(240, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) + fadeOut(tween(120))) {
-        Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onSearch,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRequester(focus),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSearch(query) }),
-            trailingIcon = { Row {
-                if (query.isNotEmpty()) IconButton(onClick = { onSearch("") }) { Icon(Icons.Default.Close, "Clear search") }
-            } },
-            placeholder = { Text("Search music", color = Muted, fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Ink) },
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Accent, unfocusedBorderColor = Color.Transparent, cursorColor = Accent, focusedContainerColor = Panel, unfocusedContainerColor = Panel),
-        )
+        if (showSearch) {
+            Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onSearch,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRequester(focus),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSearch(query) }),
+                    trailingIcon = { Row {
+                        if (query.isNotEmpty()) IconButton(onClick = { onSearch("") }) { Icon(Icons.Default.Close, "Clear search") }
+                    } },
+                    placeholder = { Text("Search music", color = Muted, fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Ink) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Accent, unfocusedBorderColor = Color.Transparent, cursorColor = Accent, focusedContainerColor = Panel, unfocusedContainerColor = Panel),
+                )
+            }
         }
-        }
-
     }
 }
 

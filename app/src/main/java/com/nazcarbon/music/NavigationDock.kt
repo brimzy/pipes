@@ -1,6 +1,7 @@
 package com.nazcarbon.music
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -50,8 +51,10 @@ internal fun BendPanel(page: String, modifier: Modifier, artwork: String = "") {
     val density = LocalDensity.current
     val firstCenter = .5f / destinations.size
     val center by animateFloatAsState((selected.coerceAtLeast(0) + .5f) / destinations.size,
-        spring(dampingRatio = .88f, stiffness = 480f), label = "panel cutout position")
-    val depth by animateFloatAsState(if (selected >= 0) 1f else 0f, label = "panel cutout depth")
+        if (page == "Search") snap() else spring(dampingRatio = .88f, stiffness = 480f), label = "panel cutout position")
+    val depth by animateFloatAsState(if (selected >= 0) 1f else 0f,
+        animationSpec = if (page == "Search") snap() else spring(),
+        label = "panel cutout depth")
     val shape = remember(center, depth, density) {
         GenericShape { size, direction ->
             with(density) {
