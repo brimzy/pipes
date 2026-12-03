@@ -4,16 +4,13 @@ import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -39,12 +36,7 @@ internal fun PlayerBackdrop(artwork: String, modifier: Modifier = Modifier) {
 }
 
 internal fun Modifier.playerSurface(shape: Shape, elevation: Dp = 16.dp): Modifier =
-    shadow(elevation, shape, clip = false,
-        ambientColor = Color.Black.copy(alpha = .30f),
-        spotColor = Color.Black.copy(alpha = .50f))
-        .background(P.Background, shape)
-        .border(1.dp, P.Line, shape)
-        .clip(shape)
+    carbonSurface(shape, elevation, P.Background)
 
 @Composable
 internal fun PlayerStars(playing: Boolean, modifier: Modifier = Modifier) {

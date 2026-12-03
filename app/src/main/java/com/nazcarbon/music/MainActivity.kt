@@ -146,7 +146,6 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 
-private val Carbon = PipesPalette.Background
 private val Panel = PipesPalette.Card
 private val Raised = PipesPalette.Raised
 private val Accent = PipesPalette.Accent
@@ -1138,7 +1137,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }) {
                 val showDock = page != "Now playing" || LocalConfiguration.current.screenHeightDp >= 440
-                Surface(Modifier.fillMaxSize(), color = Carbon) {
+                Surface(Modifier.fillMaxSize(), color = PipesPalette.Dock, contentColor = PipesPalette.Text) {
                     Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
                         .padding(horizontal = 12.dp, vertical = 8.dp)) {
