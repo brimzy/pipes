@@ -1,4 +1,4 @@
-use jni::objects::{JDoubleArray, JFloatArray, JObject};
+use jni::objects::{JFloatArray, JObject};
 use jni::sys::{jboolean, jint, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use rustfft::{num_complex::Complex, Fft, FftPlanner};
@@ -7,6 +7,7 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 const SIZE: usize = 2048;
+const BAND_COUNT: usize = 48;
 
 struct Spectrum {
     fft: Arc<dyn Fft<f64>>,
@@ -16,6 +17,9 @@ struct Spectrum {
     left: Vec<f32>,
     right: Vec<f32>,
     power: Vec<f64>,
+    sample_rate: i32,
+    band_bins: [(usize, usize); BAND_COUNT],
+    bands: [f32; BAND_COUNT],
 }
 
 impl Spectrum {
@@ -31,6 +35,9 @@ impl Spectrum {
             left: vec![0.0; SIZE],
             right: vec![0.0; SIZE],
             power: vec![0.0; SIZE / 2],
+            sample_rate: 0,
+            band_bins: [(0, 0); BAND_COUNT],
+            bands: [0.0; BAND_COUNT],
         }
     }
 
@@ -49,6 +56,30 @@ impl Spectrum {
             self.power[i] = (self.input[i].norm_sqr() + self.input[SIZE - i].norm_sqr()) * 0.5;
         }
     }
+
+    fn update_bands(&mut self, sample_rate: i32) {
+        if self.sample_rate != sample_rate {
+            self.sample_rate = sample_rate;
+            let rate = f64::from(sample_rate);
+            let low = 40.0_f64.max(rate / SIZE as f64);
+            let high = 16000.0_f64.min(rate / 2.0);
+            let edge = |band| {
+                low * (high / low).powf(band as f64 / BAND_COUNT as f64) * SIZE as f64 / rate
+            };
+            let last_bin = self.power.len() - 1;
+            for (band, (first, last)) in self.band_bins.iter_mut().enumerate() {
+                *first = (edge(band).floor() as usize).clamp(1, last_bin);
+                *last = (edge(band + 1).ceil() as usize).clamp(*first, last_bin);
+            }
+        }
+
+        for (value, &(first, last)) in self.bands.iter_mut().zip(&self.band_bins) {
+            let peak = self.power[first..=last].iter().copied().fold(0.0, f64::max);
+            let magnitude = (peak / 2.0).sqrt() * 4.0 / SIZE as f64;
+            let db = 20.0 * magnitude.max(1e-7).log10();
+            *value = (((db + 66.0) / 60.0) as f32).clamp(0.0, 1.0);
+        }
+    }
 }
 
 thread_local! {
@@ -62,9 +93,10 @@ pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_transform(
     left: JFloatArray,
     right: JFloatArray,
     cursor: jint,
-    output: JDoubleArray,
+    sample_rate: jint,
+    output: JFloatArray,
 ) -> jboolean {
-    if !(0..SIZE as jint).contains(&cursor) {
+    if !(0..SIZE as jint).contains(&cursor) || sample_rate <= 0 {
         return JNI_FALSE;
     }
     let result = SPECTRUM.with(|analyzer| {
@@ -72,7 +104,8 @@ pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_transform(
         env.get_float_array_region(left, 0, &mut analyzer.left)?;
         env.get_float_array_region(right, 0, &mut analyzer.right)?;
         analyzer.transform(cursor as usize);
-        env.set_double_array_region(output, 0, &analyzer.power)
+        analyzer.update_bands(sample_rate);
+        env.set_float_array_region(output, 0, &analyzer.bands)
     });
     if result.is_ok() {
         JNI_TRUE

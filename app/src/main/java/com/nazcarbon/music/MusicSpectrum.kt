@@ -29,11 +29,10 @@ internal class MusicSpectrum(private val sampleRate: Int) {
         filled = (filled + 1).coerceAtMost(count)
         if (++hop < count / 2 || filled < count) return false
         hop = 0
-        if (!NativeSpectrum.calculate(left, right, cursor, power)) {
-            power.fill(0.0)
-            transform(left)
-            transform(right)
-        }
+        if (NativeSpectrum.calculate(left, right, cursor, sampleRate, bands)) return true
+        power.fill(0.0)
+        transform(left)
+        transform(right)
         for (band in bands.indices) {
             val first = firstBins[band]
             val last = lastBins[band]
