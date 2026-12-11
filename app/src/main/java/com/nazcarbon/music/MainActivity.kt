@@ -88,8 +88,12 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -1135,6 +1139,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }) {
                 val showDock = page != "Now playing" || LocalConfiguration.current.screenHeightDp >= 440
+                var miniPlayerHidden by remember(page, query) { mutableStateOf(false) }
+                val miniPlayerScroll = remember(page, query) {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                            if (source == NestedScrollSource.UserInput && page != "Now playing" && page != "Settings" && current != null) {
+                                if (consumed.y < 0f) miniPlayerHidden = true
+                                if (consumed.y + available.y > 0f) miniPlayerHidden = false
+                            }
+                            return Offset.Zero
+                        }
+                    }
+                }
+                val showMiniPlayer = page != "Now playing" && !miniPlayerHidden && current != null
                 Surface(Modifier.fillMaxSize(), color = PipesPalette.Dock, contentColor = PipesPalette.Text) {
                     Box(Modifier.fillMaxSize()) {
                     // Keep the panel at a fixed size while the keyboard resizes the content.
@@ -1150,7 +1167,7 @@ class MainActivity : ComponentActivity() {
                                 Header(query, ::search, page, { openAudio.launch(arrayOf("audio/*")) }, { settingsOrigin = page; page = "Settings" })
                             }
                             if (tutorial.practicing) TutorialPracticeBar(tutorial, current != null)
-                            AnimatedContent(targetState = page, modifier = Modifier.weight(1f),
+                            AnimatedContent(targetState = page, modifier = Modifier.weight(1f).nestedScroll(miniPlayerScroll),
                                 transitionSpec = {
                                     if (targetState == "Search" || initialState == "Search") {
                                         (EnterTransition.None togetherWith ExitTransition.None).using(null)
@@ -1298,7 +1315,7 @@ class MainActivity : ComponentActivity() {
                             }, onAdd = { chooseTracksForPlaylist(selectedTracks) }, onCancel = { selectedTracks = emptyList() },
                                 onRemove = if (page == "Playlist") ({ removeCollectionTracks(selectedTracks.mapTo(mutableSetOf()) { it.id }) }) else null)
                         }
-                        AnimatedVisibility(page != "Now playing", enter = fadeIn(tween(200)) + expandVertically(tween(280)),
+                        AnimatedVisibility(showMiniPlayer, enter = fadeIn(tween(200)) + expandVertically(tween(280)),
                             exit = fadeOut(tween(120)) + shrinkVertically(tween(240))) {
                             current?.let { track ->
                                 CurrentSongBar(track, isPlaying, position, duration, seekable, buffering,
@@ -1313,6 +1330,7 @@ class MainActivity : ComponentActivity() {
                                 "Search" -> if (page != "Search") search("")
                                 "Home" -> {
                                     selectedTracks = emptyList()
+                                    miniPlayerHidden = false
                                     homeRefreshRequest++
                                     page = "Home"
                                 }
@@ -1323,7 +1341,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val collectionBottom = when {
                         !showDock -> 80.dp
-                        page == "Now playing" -> DockClearance + 16.dp
+                        !showMiniPlayer -> DockClearance + 16.dp
                         else -> DockClearance + 90.dp
                     }
                     CollectionAddAnimation(collectionAdded, { collectionAdded = null },
