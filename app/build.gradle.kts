@@ -27,8 +27,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = providers.gradleProperty("versionCodeOverride").orNull?.toInt() ?: 50177
-        versionName = "5.1.77"
+        versionCode = providers.gradleProperty("versionCodeOverride").orNull?.toInt() ?: 50178
+        versionName = "5.1.78"
     }
 
     buildTypes {

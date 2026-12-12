@@ -51,6 +51,35 @@ class MusicRecommendationsTest {
         }
     }
 
+    @Test fun `fallback recognizes stylized names and credited lyric videos`() {
+        val cases = listOf(
+            song("1", "agoraphobic", "CORPSE", 129) to song("v", "🌧️ 𝘢𝘨𝘰𝘳𝘢𝘱𝘩𝘰𝘣𝘪𝘤 🌧️", "CORPSE", 130),
+            song("2", "TIMEBOMB", "izna", 171) to song("v", "izna 'TIMEBOMB' Lyrics (이즈나 TIMEBOMB 가사)", "Lyrics", 178),
+            song("3", "Curious", "UNIS", 191) to song("v", "Curious (너만 몰라)", "UNIS", 192),
+            song("4", "Gaston", "Josh Gad, Luke Evans, Ensemble - Beauty and the Beast", 265) to
+                song("v", "Josh Gad & Luke Evans - Gaston (lyric video)", "Musical Waffle Lyrics", 265),
+            song("5", "Last Friday Night (T.G.I.F.)", "Katy Perry", 230) to
+                song("v", "Katy Perry - Last Friday Night (T.G.I.F) [Lyrics]", "Unique Sound", 231),
+            song("6", "Your Fault", "Lilla Crawford, James Corden, Anna Kendrick", 117) to
+                song("v", "Your Fault - Into the Woods (Original Motion Picture Soundtrack)", "Into the Woods", 118),
+        )
+        for ((wanted, video) in cases) {
+            assertTrue(wanted.title, MusicRecommendations.fallbackScore(wanted, video) > 0)
+            for (suffix in listOf("Instrumental", "Karaoke", "Korean Version", "Cover", "Reaction")) {
+                assertEquals(0.0, MusicRecommendations.fallbackScore(wanted, video.copy(title = "${video.title} ($suffix)")), 0.0)
+            }
+            assertEquals(0.0, MusicRecommendations.fallbackScore(wanted, video.copy(durationSeconds = 0)), 0.0)
+            assertEquals(0.0, MusicRecommendations.fallbackScore(wanted, video.copy(durationSeconds = 700)), 0.0)
+        }
+    }
+
+    @Test fun `fallback rejects a title alone or the wrong cast`() {
+        val wanted = song("1", "No Way", "SIX, Adrianna Hicks", 251)
+        for (title in listOf("No Way", "No Way (Korean Version)", "SIX - No Way (feat. Renée Lamb)")) {
+            assertEquals(0.0, MusicRecommendations.fallbackScore(wanted, song("v", title, "Lyrics", 251)), 0.0)
+        }
+    }
+
     @Test fun `radio excludes seed duplicates spoken content and long mixes`() {
         val seed = song("seed", "Seed")
         val candidates = listOf(seed, song("a", "Fresh song"), song("b", "Fresh song"),

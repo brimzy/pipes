@@ -499,9 +499,14 @@ class NewPipeMusicSource {
         matches[key]?.takeUnless { it.pageUrl == excludedPage }?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }
         var best: MusicTrack? = null
         var bestScore = 0.55
+        var fallback: MusicTrack? = null
+        var fallbackScore = 0.0
         val queries = MusicRecommendations.recordingQueries(track)
-        val searches = queries.map { it to YoutubeSearchQueryHandlerFactory.MUSIC_SONGS } +
-            (queries.first() to YoutubeSearchQueryHandlerFactory.VIDEOS)
+        val searches = queries.map { it to YoutubeSearchQueryHandlerFactory.MUSIC_SONGS } + listOf(
+            queries.first() to YoutubeSearchQueryHandlerFactory.VIDEOS,
+            "${queries.last()} lyrics" to YoutubeSearchQueryHandlerFactory.VIDEOS,
+            "${track.artist.substringBefore(',')} ${track.title} audio" to YoutubeSearchQueryHandlerFactory.VIDEOS,
+        )
         for ((query, filter) in searches) {
             val candidates = try {
                 searchSongs(query, filter)
@@ -514,11 +519,19 @@ class NewPipeMusicSource {
                 if (score > bestScore) {
                     bestScore = score
                     best = candidate
+                } else if (best == null) {
+                    val alternate = MusicRecommendations.fallbackScore(track, candidate)
+                    if (alternate > fallbackScore) {
+                        fallbackScore = alternate
+                        fallback = candidate
+                    }
                 }
             }
-            if (bestScore >= 0.8) break
+            if (bestScore >= 0.8 || (filter == YoutubeSearchQueryHandlerFactory.VIDEOS &&
+                (best != null || fallback != null))) break
         }
-        val match = best ?: error("Couldn't find a matching recording for ${track.title} by ${track.artist}.")
+        val match = best ?: fallback
+            ?: error("Couldn't find a matching recording for ${track.title} by ${track.artist}.")
         val canonical = match.copy(pageUrl = match.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
         matches[key] = canonical
         return canonical.copy(id = track.id, title = track.title, artist = track.artist)

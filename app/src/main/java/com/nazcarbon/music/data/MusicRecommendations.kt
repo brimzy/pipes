@@ -31,6 +31,67 @@ object MusicRecommendations {
         ).distinct()
     }
 
+    // Only consider these when a normal artist/title match is unavailable.
+    private val videoLabels = Regex("\\b(official|audio|video|lyrics|lyric|topic|music|only|explicit|hd)\\b")
+    private val localizedCredit = Regex("\\([가-힣 ]+\\)")
+    private val punctuation = Regex("[^\\p{L}\\p{N}]+")
+    private fun words(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+        .lowercase().replace(punctuation, " ").trim()
+
+    internal fun fallbackScore(wanted: MusicTrack, candidate: MusicTrack): Double {
+        if (wanted.durationSeconds <= 0 || candidate.durationSeconds <= 0) return 0.0
+        val source = "${wanted.title} ${wanted.artist}"
+        val result = "${candidate.title} ${candidate.artist}"
+        if (noise.containsMatchIn(candidate.title) ||
+            (alternateRecording.findAll(result) + variants.findAll(result)).any { !source.contains(it.value, true) }) return 0.0
+        val title = words(wanted.title)
+        val lead = words(wanted.artist.substringBefore(','))
+        if (title.isEmpty() || lead.isEmpty()) return 0.0
+        val raw = words(candidate.title)
+        val uploader = words(candidate.artist)
+        val channel = uploader.replace(" ", "").removeSuffix("topic").removeSuffix("vevo").removeSuffix("music")
+        val artists = credits(wanted).map(::words).filter { it.isNotEmpty() }
+        val artistChannel = channel.isNotEmpty() && artists.any { it.replace(" ", "") == channel }
+        val delta = candidate.durationSeconds - wanted.durationSeconds
+        val clean = words(raw.replace(videoLabels, " "))
+        val credited = clean == "$lead $title" || clean == "$title $lead"
+        val base = words(wanted.title.substringBefore(" (feat."))
+        val cast = artists.filterNot { it.startsWith("ensemble ") }
+        val billing = cast.joinToString(" ")
+        val creditedCast = cast.size >= 2 && (clean == "$billing $base" || clean == "$base $billing")
+        val soloist = lead.substringBefore(" from ")
+        val soloVideo = soloist != lead && raw.startsWith("$soloist from ") &&
+            uploader.endsWith(" $soloist") && " $title " in " $raw "
+        val allCredited = artists.size >= 2 && artists.all { " $it " in " $clean " } &&
+            (clean.startsWith("$base ") || clean.endsWith(" $base"))
+        val localized = words(candidate.title.replace(localizedCredit, " "))
+        val lyricVideo = localized.startsWith("$lead $title lyrics ") ||
+            localized.startsWith("$lead $title color coded lyrics")
+        val namedVersion = title.endsWith(" $lead version") &&
+            words(candidate.title.substringBefore('(')) == title.removeSuffix(" $lead version")
+        val soundtrack = raw.startsWith("$title from ")
+        val ensemble = wanted.artist.substringAfter("Ensemble - ", "")
+        val filmSoundtrack = artists.size >= 3 && uploader.isNotBlank() &&
+            raw.startsWith("$title $uploader original motion picture soundtrack")
+        val sameShow = ensemble.isNotBlank() && raw.startsWith("$title from ${words(ensemble)} ")
+        return when {
+            artistChannel && artists.size == 1 && (localized == title || namedVersion) && abs(delta) <= 2 -> 0.79
+            lyricVideo && artists.size == 1 && abs(delta) <= 8 -> 0.69 - abs(delta) * 0.01
+            soloVideo && abs(delta) <= 5 -> 0.78
+            creditedCast && abs(delta) <= 3 -> 0.76
+            artistChannel && (clean == title || credited || soundtrack) && abs(delta) <= 5 -> 0.78
+            filmSoundtrack && abs(delta) <= 1 -> 0.66
+            sameShow && candidate.artist.endsWith("VEVO", true) && abs(delta) <= 5 -> 0.75
+            // Official videos may include extra cast credits and an intro or outro.
+            artistChannel && title.split(' ').size >= 4 && raw.startsWith("$title ") &&
+                " $lead " in " $raw " && delta in 0..minOf(60L, wanted.durationSeconds / 4) -> 0.65
+            allCredited && abs(delta) <= 3 && clean.split(' ').size <=
+                base.split(' ').size + artists.sumOf { it.split(' ').size } + 1 -> 0.72
+            credited && abs(delta) <= 8 -> 0.70 - abs(delta) * 0.01
+            else -> 0.0
+        }
+    }
+
     fun matchScore(wanted: MusicTrack, candidate: MusicTrack): Double {
         val source = "${wanted.title} ${wanted.artist}"
         val result = "${candidate.title} ${candidate.artist}"
