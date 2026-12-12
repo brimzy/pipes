@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.HttpDataSource
 import com.nazcarbon.music.data.PlaybackStreams
 import com.nazcarbon.music.data.PlaybackStreamCache
 import com.nazcarbon.music.data.PlaybackOrder
@@ -57,6 +58,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var streamCache: PlaybackStreamCache
     private var activeQueueSession: String? = null
     private var refillJob: Job? = null
+    private var confirmationJob: Job? = null
     private var recoveryJob: Job? = null
     private var recoveryItem: MediaItem? = null
     private var recoveryAttempts = 0
@@ -82,7 +84,7 @@ class PlaybackService : MediaLibraryService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
-        radioSource = NewPipeMusicSource().also { it.initialize() }
+        radioSource = NewPipeMusicSource(this).also { it.initialize() }
         streamCache = PlaybackStreamCache { track ->
             AudioDownloads.resolveForPlayback(this@PlaybackService, track) {
                 radioSource!!.resolveForPlayback(it)
@@ -113,6 +115,7 @@ class PlaybackService : MediaLibraryService() {
                     recoveryAttempts = 0
                     recoveryItem = mediaItem
                 }
+                confirmPlayback(player)
                 if (player.isPlaying) recordListening(player)
                 maybeExtendQueue(player)
             }
@@ -120,9 +123,17 @@ class PlaybackService : MediaLibraryService() {
                 updateQueueSession(player)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                confirmPlayback(player)
                 if (isPlaying) recordListening(player)
             }
             override fun onPlayerError(error: PlaybackException) {
+                confirmationJob?.cancel()
+                val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                if (status == 404 || status == 410 || error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED) {
+                    player.currentMediaItem?.let(::onlineRecording)?.let { recording ->
+                        serviceScope.launch(Dispatchers.IO) { radioSource?.history?.failed(recording) }
+                    }
+                }
                 recoverPlayback(player)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -289,6 +300,27 @@ class PlaybackService : MediaLibraryService() {
         mediaSession?.setSessionExtras(Bundle.EMPTY)
     }
 
+    // Queue items keep a spotify-search page until the data source opens them.
+    private fun onlineRecording(item: MediaItem): MusicTrack? {
+        val uri = item.localConfiguration?.uri?.toString() ?: return null
+        val track = streamCache.resolvedTrack(uri) ?: trackFromItem(item).copy(streamUrl = uri)
+        return track.takeIf { it.streamUrl.startsWith("https://") && it.id.startsWith("spotify:") }
+    }
+
+    private fun confirmPlayback(player: Player) {
+        confirmationJob?.cancel()
+        if (!player.isPlaying) return
+        val item = player.currentMediaItem ?: return
+        val recording = onlineRecording(item) ?: return
+        val start = player.currentPosition
+        confirmationJob = serviceScope.launch {
+            delay(5_000)
+            if (player.isPlaying && player.currentMediaItem == item && player.currentPosition > start) {
+                withContext(Dispatchers.IO) { radioSource?.history?.played(recording) }
+            }
+        }
+    }
+
     private fun recoverPlayback(player: Player) {
         if (recoveryJob?.isActive == true) return
         val item = player.currentMediaItem ?: return
@@ -308,12 +340,13 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         val attempt = ++recoveryAttempts
+        val original = onlineRecording(item) ?: trackFromItem(item)
         item.localConfiguration?.uri?.toString()?.let(streamCache::invalidate)
         recoveryJob = serviceScope.launch {
             delay(1_000L * attempt)
             try {
                 val refreshed = withContext(Dispatchers.IO) {
-                    AudioDownloads.resolveForPlayback(this@PlaybackService, trackFromItem(item)) {
+                    AudioDownloads.resolveForPlayback(this@PlaybackService, original) {
                         radioSource!!.resolveForPlayback(it, recoveryAttempt = attempt)
                     }
                 }

@@ -31,21 +31,23 @@ internal class PlaybackStreamCache(
     private val now: () -> Long = System::currentTimeMillis,
     private val resolve: (MusicTrack) -> MusicTrack,
 ) {
-    private val cache = object : LinkedHashMap<String, Pair<Long, String>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, String>>?) = size > 64
+    private val cache = object : LinkedHashMap<String, Pair<Long, MusicTrack>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, MusicTrack>>?) = size > 64
     }
 
     fun resolve(uri: String): String {
         val track = PlaybackStreams.decode(uri) ?: return uri
         synchronized(cache) {
-            cache[uri]?.takeIf { now() - it.first < 5 * 60_000 }?.let { return it.second }
+            cache[uri]?.takeIf { now() - it.first < 5 * 60_000 }?.let { return it.second.streamUrl }
         }
-        val stream = try { resolve(track).streamUrl }
+        val stream = try { resolve(track) }
         catch (error: Exception) { throw IOException("Couldn't load ${track.title}.", error) }
-        if (stream.isBlank()) throw IOException("No audio is available for ${track.title}.")
+        if (stream.streamUrl.isBlank()) throw IOException("No audio is available for ${track.title}.")
         synchronized(cache) { cache[uri] = now() to stream }
-        return stream
+        return stream.streamUrl
     }
+
+    fun resolvedTrack(uri: String): MusicTrack? = synchronized(cache) { cache[uri]?.second }
 
     fun invalidate(uri: String) { synchronized(cache) { cache.remove(uri) } }
 }

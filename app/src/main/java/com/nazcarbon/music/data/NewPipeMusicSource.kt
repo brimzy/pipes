@@ -26,7 +26,10 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
-class NewPipeMusicSource {
+class NewPipeMusicSource internal constructor(internal val history: RecordingHistory?) {
+    constructor() : this(null)
+    constructor(context: android.content.Context) : this(RecordingHistory.open(context))
+
     private companion object {
         const val MAX_RELEASE_PAGES = 100
         const val MAX_SEARCH_PAGES = 3
@@ -496,9 +499,14 @@ class NewPipeMusicSource {
         require(!PlaylistFiles.needsAudio(track)) { "Open the playlist and link the local audio file first." }
         if (!track.pageUrl.startsWith("spotify-search:")) return track.copy(pageUrl = track.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
         val key = track.pageUrl
-        matches[key]?.takeUnless { it.pageUrl == excludedPage }?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }
+        val choices = history?.choices(key)
+        val avoid = choices?.deprioritized.orEmpty()
+        choices?.preferred?.takeUnless { it == excludedPage }?.let { return track.copy(pageUrl = it) }
+        matches[key]?.takeUnless { it.pageUrl == excludedPage || it.pageUrl in avoid }?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }
         var best: MusicTrack? = null
         var bestScore = 0.55
+        var lastResort: MusicTrack? = null
+        var lastResortScore = 0.0
         var fallback: MusicTrack? = null
         var fallbackScore = 0.0
         val queries = MusicRecommendations.recordingQueries(track)
@@ -514,8 +522,17 @@ class NewPipeMusicSource {
                 continue
             }
             for (candidate in candidates) {
-                if (excludedPage != null && YouTubeLinks.parse(candidate.pageUrl)?.videoUrl == excludedPage) continue
+                val page = YouTubeLinks.parse(candidate.pageUrl)?.videoUrl ?: continue
+                if (page == excludedPage) continue
                 val score = MusicRecommendations.matchScore(track, candidate)
+                if (page in avoid) {
+                    val rating = if (score > 0.55) score else MusicRecommendations.fallbackScore(track, candidate)
+                    if (rating > lastResortScore) {
+                        lastResort = candidate
+                        lastResortScore = rating
+                    }
+                    continue
+                }
                 if (score > bestScore) {
                     bestScore = score
                     best = candidate
@@ -530,7 +547,7 @@ class NewPipeMusicSource {
             if (bestScore >= 0.8 || (filter == YoutubeSearchQueryHandlerFactory.VIDEOS &&
                 (best != null || fallback != null))) break
         }
-        val match = best ?: fallback
+        val match = best ?: fallback ?: lastResort
             ?: error("Couldn't find a matching recording for ${track.title} by ${track.artist}.")
         val canonical = match.copy(pageUrl = match.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
         matches[key] = canonical
@@ -539,8 +556,17 @@ class NewPipeMusicSource {
 
     fun resolveForPlayback(track: MusicTrack, forceRefresh: Boolean = false, recoveryAttempt: Int = 0): MusicTrack {
         if (OfflinePlayback.isLocal(track)) return track.copy(streamUrl = track.pageUrl)
-        return RecordingPlayback.resolve(track, recoveryAttempt, ::playableTrack) { candidate, alternate ->
-            resolveAudio(candidate, forceRefresh || recoveryAttempt > 0, alternate)
+        val source = RecordingPlayback.searchSource(track)
+        val input = if (recoveryAttempt == 0 && source != null && source.pageUrl != track.pageUrl &&
+            history?.choices(source.pageUrl)?.let { it.preferred != null || track.pageUrl in it.deprioritized } == true
+        ) source else track
+        return RecordingPlayback.resolve(input, recoveryAttempt, ::playableTrack) { candidate, alternate ->
+            try {
+                resolveAudio(candidate, forceRefresh || recoveryAttempt > 0, alternate)
+            } catch (failure: NoPlayableAudio) {
+                history?.failed(candidate)
+                throw failure
+            }
         }
     }
 
@@ -556,6 +582,8 @@ class NewPipeMusicSource {
         return ResolvedAudioDownload(audio.content, format.mimeType, format.suffix).validated()
     }
 
+    private class NoPlayableAudio : IllegalStateException("YouTube returned no playable audio URL for this track")
+
     fun resolveAudio(track: MusicTrack, forceRefresh: Boolean = false, alternateFormat: Boolean = false): MusicTrack {
         val cached = audioCache[track.pageUrl]
         if (!forceRefresh && !alternateFormat && cached != null && System.currentTimeMillis() - cached.first < 10 * 60 * 1000) {
@@ -567,7 +595,7 @@ class NewPipeMusicSource {
             .filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
             .sortedByDescending { it.averageBitrate }
         val audio = RecordingPlayback.selectFormat(streams, alternateFormat) { it.format?.mimeType }
-            ?: error("YouTube returned no playable audio URL for this track")
+            ?: throw NoPlayableAudio()
         return track.copy(
             title = streamExtractor.name.ifBlank { track.title },
             artist = streamExtractor.uploaderName.ifBlank { track.artist },
