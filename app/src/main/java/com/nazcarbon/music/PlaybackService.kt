@@ -307,23 +307,24 @@ class PlaybackService : MediaLibraryService() {
             }
             return
         }
-        recoveryAttempts++
+        val attempt = ++recoveryAttempts
         item.localConfiguration?.uri?.toString()?.let(streamCache::invalidate)
         recoveryJob = serviceScope.launch {
-            delay(1_000L * recoveryAttempts)
+            delay(1_000L * attempt)
             try {
-                val extras = item.mediaMetadata.extras
-                val page = extras?.getString("pipes_page_url") ?: item.mediaId
                 val refreshed = withContext(Dispatchers.IO) {
-                    AudioDownloads.resolveForPlayback(this@PlaybackService, MusicTrack(item.mediaId,
-                        item.mediaMetadata.title?.toString().orEmpty(),
-                        item.mediaMetadata.artist?.toString().orEmpty(),
-                        extras?.getLong("pipes_duration") ?: 0L,
-                        item.mediaMetadata.artworkUri?.toString().orEmpty(), "", page)) { radioSource!!.resolveForPlayback(it, forceRefresh = true) }
+                    AudioDownloads.resolveForPlayback(this@PlaybackService, trackFromItem(item)) {
+                        radioSource!!.resolveForPlayback(it, recoveryAttempt = attempt)
+                    }
                 }
                 if (player.currentMediaItem != item) return@launch
                 val position = player.currentPosition
-                val replacement = item.buildUpon().setUri(refreshed.streamUrl).build()
+                val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply {
+                    putString("pipes_page_url", refreshed.pageUrl)
+                    putString("audio_quality", refreshed.audioQuality)
+                }
+                val replacement = item.buildUpon().setUri(refreshed.streamUrl)
+                    .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
                 recoveryItem = replacement
                 player.replaceMediaItem(player.currentMediaItemIndex, replacement)
                 player.seekTo(player.currentMediaItemIndex, position)

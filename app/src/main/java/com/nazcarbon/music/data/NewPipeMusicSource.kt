@@ -490,11 +490,13 @@ class NewPipeMusicSource {
         return collectPlaylistItems(service.getSearchExtractor(handler), maxPages)
     }
 
-    fun playableTrack(track: MusicTrack): MusicTrack {
+    fun playableTrack(track: MusicTrack): MusicTrack = playableTrack(track, null)
+
+    private fun playableTrack(track: MusicTrack, excludedPage: String?): MusicTrack {
         require(!PlaylistFiles.needsAudio(track)) { "Open the playlist and link the local audio file first." }
         if (!track.pageUrl.startsWith("spotify-search:")) return track.copy(pageUrl = track.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
         val key = track.pageUrl
-        matches[key]?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }
+        matches[key]?.takeUnless { it.pageUrl == excludedPage }?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }
         var best: MusicTrack? = null
         var bestScore = 0.55
         val queries = MusicRecommendations.recordingQueries(track)
@@ -507,6 +509,7 @@ class NewPipeMusicSource {
                 continue
             }
             for (candidate in candidates) {
+                if (excludedPage != null && YouTubeLinks.parse(candidate.pageUrl)?.videoUrl == excludedPage) continue
                 val score = MusicRecommendations.matchScore(track, candidate)
                 if (score > bestScore) {
                     bestScore = score
@@ -521,11 +524,12 @@ class NewPipeMusicSource {
         return canonical.copy(id = track.id, title = track.title, artist = track.artist)
     }
 
-    fun resolveForPlayback(track: MusicTrack, forceRefresh: Boolean = false): MusicTrack =
-        if (OfflinePlayback.isLocal(track)) track.copy(streamUrl = track.pageUrl)
-        else resolveAudio(playableTrack(track), forceRefresh).let { resolved ->
-            if (track.pageUrl.startsWith("spotify-search:")) resolved.copy(title = track.title, artist = track.artist) else resolved
+    fun resolveForPlayback(track: MusicTrack, forceRefresh: Boolean = false, recoveryAttempt: Int = 0): MusicTrack {
+        if (OfflinePlayback.isLocal(track)) return track.copy(streamUrl = track.pageUrl)
+        return RecordingPlayback.resolve(track, recoveryAttempt, ::playableTrack) { candidate, alternate ->
+            resolveAudio(candidate, forceRefresh || recoveryAttempt > 0, alternate)
         }
+    }
 
     fun resolveForDownload(track: MusicTrack): ResolvedAudioDownload {
         val playable = playableTrack(track)
@@ -539,16 +543,17 @@ class NewPipeMusicSource {
         return ResolvedAudioDownload(audio.content, format.mimeType, format.suffix).validated()
     }
 
-    fun resolveAudio(track: MusicTrack, forceRefresh: Boolean = false): MusicTrack {
+    fun resolveAudio(track: MusicTrack, forceRefresh: Boolean = false, alternateFormat: Boolean = false): MusicTrack {
         val cached = audioCache[track.pageUrl]
-        if (!forceRefresh && cached != null && System.currentTimeMillis() - cached.first < 10 * 60 * 1000) {
+        if (!forceRefresh && !alternateFormat && cached != null && System.currentTimeMillis() - cached.first < 10 * 60 * 1000) {
             return cached.second.copy(id = track.id, title = track.title, artist = track.artist)
         }
         val streamExtractor = service.getStreamExtractor(track.pageUrl)
         streamExtractor.fetchPage()
-        val audio = streamExtractor.audioStreams
-            .filter { it.isUrl }
-            .maxByOrNull { it.averageBitrate }
+        val streams = streamExtractor.audioStreams
+            .filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
+            .sortedByDescending { it.averageBitrate }
+        val audio = RecordingPlayback.selectFormat(streams, alternateFormat) { it.format?.mimeType }
             ?: error("YouTube returned no playable audio URL for this track")
         return track.copy(
             title = streamExtractor.name.ifBlank { track.title },
