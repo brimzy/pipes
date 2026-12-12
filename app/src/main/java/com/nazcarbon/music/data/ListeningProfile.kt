@@ -5,7 +5,7 @@ internal object ListeningProfile {
     fun seeds(current: MusicTrack?, recent: List<MusicTrack>, liked: List<MusicTrack>, playlists: List<MusicPlaylist>): List<MusicTrack> {
         val collections = playlists.map { playlist ->
             val step = (playlist.tracks.size / 6).coerceAtLeast(1)
-            playlist.tracks.filterIndexed { index, _ -> index % step == 0 }.take(6)
+            List(minOf(6, playlist.tracks.size)) { index -> playlist.tracks[index * step] }
         }
         val sampled = (0 until 6).flatMap { index -> collections.mapNotNull { it.getOrNull(index) } }
         return (listOfNotNull(current) + recent.take(12) + liked.take(12) + sampled)

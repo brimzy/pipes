@@ -83,12 +83,19 @@ class PlaybackServiceTest {
             await("Shuffle must keep all upcoming tracks reachable") { player.shuffleModeEnabled && player.upcomingIndices().size == 119 }
             main {
                 assertEquals(120, player.playbackOrder().distinct().size)
+                assertEquals(player.playbackOrder().drop(1).take(11), player.upcomingIndices(limit = 11))
                 assertNotEquals((1 until 120).toList(), player.upcomingIndices())
                 player.seekTo(player.upcomingIndices()[75], 0)
             }
             await("Shuffled local entry did not resolve") { player.isPlaying }
             var before = emptySet<String>()
-            main { before = player.upcomingIndices().map { player.getMediaItemAt(it).mediaId }.toSet() }
+            main {
+                val order = player.playbackOrder()
+                val remaining = order.drop(order.indexOf(player.currentMediaItemIndex) + 1)
+                assertEquals(remaining, player.upcomingIndices())
+                assertEquals(remaining.take(11), player.upcomingIndices(limit = 11))
+                before = remaining.map { player.getMediaItemAt(it).mediaId }.toSet()
+            }
             command("pipes.toggle_shuffle")
             await("Disabling shuffle lost upcoming tracks") {
                 !player.shuffleModeEnabled && player.upcomingIndices().map { player.getMediaItemAt(it).mediaId }.toSet() == before

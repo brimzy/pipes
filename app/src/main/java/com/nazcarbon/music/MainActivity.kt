@@ -144,6 +144,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
@@ -234,9 +235,10 @@ class MainActivity : ComponentActivity() {
                 var likedArtists by remember {
                     mutableStateOf(prefs.getStringSet("liked_artists", emptySet())?.map { it.lowercase() }?.toSet().orEmpty())
                 }
+                var playlists by remember { mutableStateOf(PlaylistStore.load(prefs)) }
                 val knownTracks = remember {
                     mutableStateMapOf<String, MusicTrack>().apply {
-                        (PlaylistStore.load(prefs) + PlaylistStore.load(prefs, "saved_tracks"))
+                        (playlists + PlaylistStore.load(prefs, "saved_tracks"))
                             .flatMap { it.tracks }.forEach { put(it.id, it) }
                         likedIds.filterNot { containsKey(it) }.forEach { id ->
                             put(id, MusicTrack(id, "Saved song", "Saved in an earlier version", 0, "", "", id))
@@ -248,8 +250,15 @@ class MainActivity : ComponentActivity() {
                     searchHistory = history
                     prefs.edit().putString("search_history", com.nazcarbon.music.data.SearchHistory.encode(history)).apply()
                 }
-                LaunchedEffect(knownTracks.toMap(), likedIds) {
-                    PlaylistStore.save(prefs, listOf(MusicPlaylist("Liked songs", likedIds.mapNotNull { knownTracks[it] })), "saved_tracks")
+                val likedTracks by remember {
+                    derivedStateOf(structuralEqualityPolicy()) { likedIds.mapNotNull { knownTracks[it] } }
+                }
+                LaunchedEffect(likedTracks) {
+                    val snapshot = likedTracks
+                    val encoded = withContext(Dispatchers.Default) {
+                        PlaylistStore.encode(listOf(MusicPlaylist("Liked songs", snapshot)))
+                    }
+                    prefs.edit().putString("saved_tracks", encoded).apply()
                 }
                 var current by remember { mutableStateOf<MusicTrack?>(null) }
                 var isPlaying by remember { mutableStateOf(false) }
@@ -258,7 +267,6 @@ class MainActivity : ComponentActivity() {
                 var error by remember { mutableStateOf<String?>(null) }
                 var upcomingQueue by remember { mutableStateOf<List<Int>>(emptyList()) }
                 var queueTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
-                var playlists by remember { mutableStateOf(PlaylistStore.load(prefs)) }
                 var recentListening by remember {
                     mutableStateOf(PlaylistStore.load(prefs, "listening_history").flatMap { it.tracks })
                 }
@@ -319,13 +327,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                val visibleSearchResults = remember(query, playlists, results) {
-                    LibrarySongSearch.merge(query, playlists, results)
+                val librarySearch by produceState(remember { LibrarySongSearch(emptyList()) }, playlists) {
+                    val snapshot = playlists
+                    value = withContext(Dispatchers.Default) { LibrarySongSearch(snapshot) }
+                }
+                val visibleSearchResults = remember(query, librarySearch, results) {
+                    librarySearch.merge(query, results)
                 }
                 var downloadDialogError by remember { mutableStateOf<String?>(null) }
                 var downloadResolving by remember { mutableStateOf(false) }
 
-                var position by remember { mutableLongStateOf(0L) }
+                val position = remember { mutableLongStateOf(0L) }
                 var duration by remember { mutableLongStateOf(0L) }
                 var buffering by remember { mutableStateOf(false) }
                 var shuffle by remember { mutableStateOf(false) }
@@ -334,49 +346,47 @@ class MainActivity : ComponentActivity() {
                 var audioQuality by remember { mutableStateOf("") }
                 val downloadManager = remember { getSystemService(DownloadManager::class.java) }
 
-                LaunchedEffect(downloads) {
-                    while (true) {
-                        downloadStatuses = withContext(Dispatchers.IO) {
-                            downloads.associate { download ->
-                                val status = AudioDownloads.status(downloadManager, download.id)
-                                download.id to if (status?.status == DownloadManager.STATUS_SUCCESSFUL &&
-                                    AudioDownloads.downloadedUri(this@MainActivity, downloadManager, download.id) == null) null else status
+                LaunchedEffect(downloadManager) {
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        // Recheck completed files on resume, then poll only new or active transfers.
+                        var statuses = emptyMap<Long, AudioDownloadStatus?>()
+                        snapshotFlow { downloads.map { it.id } }.collectLatest { ids ->
+                            val retained = ids.toSet()
+                            statuses = statuses.filterKeys { it in retained }
+                            var pending = ids.filter { it !in statuses || downloadState(statuses[it]?.status) == DownloadState.QUEUED }
+                            while (pending.isNotEmpty()) {
+                                val changes = withContext(Dispatchers.IO) {
+                                    AudioDownloads.statuses(downloadManager, pending).mapValues { (id, status) ->
+                                        if (status?.status == DownloadManager.STATUS_SUCCESSFUL &&
+                                            AudioDownloads.downloadedUri(this@MainActivity, downloadManager, id) == null) null else status
+                                    }
+                                }
+                                statuses = statuses + changes
+                                downloadStatuses = statuses
+                                pending = pending.filter { it !in changes || downloadState(changes[it]?.status) == DownloadState.QUEUED }
+                                if (pending.isNotEmpty()) delay(900)
                             }
+                            downloadStatuses = statuses
                         }
-                        delay(900)
                     }
                 }
 
                 LaunchedEffect(mediaPlayer) {
                     val player = mediaPlayer ?: return@LaunchedEffect
                     var lastQueueError: String? = null
-                    while (true) {
-                        val queueError = player.sessionExtras.getString("queue_error")
-                        if (queueError != null && queueError != lastQueueError) notice = queueError
-                        lastQueueError = queueError
-                        position = player.currentPosition.coerceAtLeast(0)
-                        duration = player.duration.coerceAtLeast(0)
-                        seekable = player.isCurrentMediaItemSeekable
-                        radioLoading = player.sessionExtras.getBoolean("radio_loading") || player.sessionExtras.getBoolean("autoplay_loading")
-                        buffering = playJob?.isActive == true || player.playbackState == Player.STATE_BUFFERING
-                        shuffle = player.shuffleModeEnabled
-                        repeat = player.repeatMode
-                        isPlaying = player.isPlaying
-                        val item = player.currentMediaItem
-                        if (item != null) {
-                            audioQuality = item.mediaMetadata.extras?.getString("audio_quality").orEmpty()
-                            current = knownTracks[item.mediaId] ?: MusicTrack(item.mediaId,
-                                item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty(),
-                                item.mediaMetadata.extras?.getLong("pipes_duration") ?: 0, item.mediaMetadata.artworkUri?.toString().orEmpty(), "", item.mediaMetadata.extras?.getString("pipes_page_url") ?: item.mediaId)
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (true) {
+                            val extras = player.sessionExtras
+                            val queueError = extras.getString("queue_error")
+                            if (queueError != null && queueError != lastQueueError) notice = queueError
+                            lastQueueError = queueError
+                            position.longValue = player.currentPosition.coerceAtLeast(0)
+                            duration = player.duration.coerceAtLeast(0)
+                            seekable = player.isCurrentMediaItemSeekable
+                            radioLoading = extras.getBoolean("radio_loading") || extras.getBoolean("autoplay_loading")
+                            buffering = playJob?.isActive == true || player.playbackState == Player.STATE_BUFFERING
+                            delay(300)
                         }
-                        upcomingQueue = player.upcomingIndices()
-                        queueTracks = (0 until player.mediaItemCount).map { index ->
-                            val queued = player.getMediaItemAt(index)
-                            knownTracks[queued.mediaId] ?: MusicTrack(queued.mediaId,
-                                queued.mediaMetadata.title?.toString().orEmpty(), queued.mediaMetadata.artist?.toString().orEmpty(),
-                                queued.mediaMetadata.extras?.getLong("pipes_duration") ?: 0, queued.mediaMetadata.artworkUri?.toString().orEmpty(), "", queued.mediaMetadata.extras?.getString("pipes_page_url") ?: queued.mediaId)
-                        }
-                        delay(300)
                     }
                 }
                 BackHandler(page != "Home") {
@@ -396,10 +406,38 @@ class MainActivity : ComponentActivity() {
                 BackHandler(selectedTracks.isNotEmpty()) { selectedTracks = emptyList() }
 
                 DisposableEffect(mediaPlayer) {
-                    val listener = object : Player.Listener {
-                        override fun onIsPlayingChanged(playing: Boolean) {
-                            isPlaying = playing
+                    val controller = mediaPlayer
+                    fun track(item: MediaItem): MusicTrack = knownTracks[item.mediaId] ?: MusicTrack(
+                        item.mediaId, item.mediaMetadata.title?.toString().orEmpty(),
+                        item.mediaMetadata.artist?.toString().orEmpty(),
+                        item.mediaMetadata.extras?.getLong("pipes_duration") ?: 0,
+                        item.mediaMetadata.artworkUri?.toString().orEmpty(), "",
+                        item.mediaMetadata.extras?.getString("pipes_page_url") ?: item.mediaId,
+                    )
+                    fun syncPlayer(player: Player, events: Player.Events? = null) {
+                        val timelineChanged = events == null || events.contains(Player.EVENT_TIMELINE_CHANGED)
+                        val transition = events == null || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                        if (timelineChanged) {
+                            queueTracks = List(player.mediaItemCount) { track(player.getMediaItemAt(it)) }
                         }
+                        if (timelineChanged || transition || shuffle != player.shuffleModeEnabled) {
+                            upcomingQueue = player.upcomingIndices()
+                            player.currentMediaItem?.let { item ->
+                                audioQuality = item.mediaMetadata.extras?.getString("audio_quality").orEmpty()
+                                current = track(item)
+                            }
+                        }
+                        if (transition || events?.contains(Player.EVENT_POSITION_DISCONTINUITY) == true) {
+                            position.longValue = player.currentPosition.coerceAtLeast(0)
+                            duration = player.duration.coerceAtLeast(0)
+                            seekable = player.isCurrentMediaItemSeekable
+                        }
+                        shuffle = player.shuffleModeEnabled
+                        repeat = player.repeatMode
+                        isPlaying = player.isPlaying
+                    }
+                    val listener = object : Player.Listener {
+                        override fun onEvents(player: Player, events: Player.Events) = syncPlayer(player, events)
 
                         override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) {
                             isPlaying = false
@@ -409,23 +447,9 @@ class MainActivity : ComponentActivity() {
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_READY) error = null
                         }
-
-                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                            mediaItem ?: return
-                            val id = mediaItem.mediaId
-                            current = knownTracks[id] ?: MusicTrack(
-                                id = id,
-                                title = mediaItem.mediaMetadata.title?.toString().orEmpty(),
-                                artist = mediaItem.mediaMetadata.artist?.toString().orEmpty(),
-                                durationSeconds = 0,
-                                thumbnailUrl = mediaItem.mediaMetadata.artworkUri?.toString().orEmpty(),
-                                streamUrl = mediaItem.localConfiguration?.uri?.toString().orEmpty(),
-                                pageUrl = id,
-                            )
-                        }
                     }
-                    mediaPlayer?.addListener(listener)
-                    onDispose { mediaPlayer?.removeListener(listener) }
+                    controller?.let { syncPlayer(it); it.addListener(listener) }
+                    onDispose { controller?.removeListener(listener) }
                 }
 
                 LaunchedEffect(Unit) {
@@ -681,7 +705,7 @@ class MainActivity : ComponentActivity() {
                     radioLoading = false
                     isPlaying = false
                     buffering = false
-                    position = 0L
+                    position.longValue = 0L
                     duration = 0L
                     seekable = false
                     audioQuality = ""
@@ -816,7 +840,6 @@ class MainActivity : ComponentActivity() {
                     likedIds = if (removing) likedIds - track.id else likedIds + track.id
                     knownTracks[track.id] = track
                     prefs.edit().putStringSet("liked", likedIds).apply()
-                    PlaylistStore.save(prefs, listOf(MusicPlaylist("Liked songs", likedIds.mapNotNull { knownTracks[it] })), "saved_tracks")
                     val artist = track.artist.lowercase()
                     val stillLiked = likedIds.any { knownTracks[it]?.artist?.equals(track.artist, ignoreCase = true) == true }
                     likedArtists = if (removing && !stillLiked) likedArtists - artist else likedArtists + artist
@@ -916,8 +939,10 @@ class MainActivity : ComponentActivity() {
                                             AudioDownloads.isQueuedOrDownloaded(this@MainActivity, downloadManager, it) }
                                     }
                                     if (existing) { skipped++; continue }
-                                    val audio = withContext(Dispatchers.IO) { source.resolveForDownload(track) }
-                                    val download = AudioDownloads.enqueueTrack(this@MainActivity, downloadManager, track, audio, category)
+                                    val download = withContext(Dispatchers.IO) {
+                                        val audio = source.resolveForDownload(track)
+                                        AudioDownloads.enqueueTrack(this@MainActivity, downloadManager, track, audio, category)
+                                    }
                                     downloads = listOf(download) + downloads
                                     AudioDownloads.save(prefs, downloads)
                                     queued++
@@ -1122,9 +1147,8 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(error, notice) {
                     (error ?: notice)?.let { snackbar.showSnackbar(it) }
                 }
-                CompositionLocalProvider(
-                    LocalDownloadTrack provides ::chooseDownload,
-                    LocalDownloadStates provides downloads.filter { it.sourceTrackId.isNotBlank() }
+                val downloadStates = remember(downloads, downloadStatuses) {
+                    downloads.filter { it.sourceTrackId.isNotBlank() }
                         .groupBy { it.sourceTrackId }.mapValues { (_, records) ->
                             val states = records.map { downloadState(downloadStatuses[it.id]?.status) }
                             when {
@@ -1132,7 +1156,11 @@ class MainActivity : ComponentActivity() {
                                 DownloadState.QUEUED in states -> DownloadState.QUEUED
                                 else -> DownloadState.FAILED
                             }
-                        },
+                        }
+                }
+                CompositionLocalProvider(
+                    LocalDownloadTrack provides ::chooseDownload,
+                    LocalDownloadStates provides downloadStates,
                     LocalTrackSelection provides TrackSelection(selectedTracks) { track ->
                         selectedTracks = if (selectedTracks.any { it.id == track.id }) selectedTracks.filterNot { it.id == track.id } else selectedTracks + track
                     },
@@ -1167,8 +1195,8 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.weight(1f)) {
                             AnimatedVisibility(page !in listOf("Now playing", "Settings"),
                                 enter = if (page == "Search") EnterTransition.None
-                                else fadeIn(tween(220)) + expandVertically(tween(280, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(tween(120)) + shrinkVertically(tween(240, easing = FastOutSlowInEasing))) {
+                                else fadeIn(tween(160)) + expandVertically(tween(200, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(tween(120)) + shrinkVertically(tween(170, easing = FastOutSlowInEasing))) {
                                 Header(query, ::search, page, { openAudio.launch(arrayOf("audio/*")) }, { settingsOrigin = page; page = "Settings" })
                             }
                             if (tutorial.practicing) TutorialPracticeBar(tutorial, current != null)
@@ -1177,8 +1205,8 @@ class MainActivity : ComponentActivity() {
                                     if (targetState == "Search" || initialState == "Search") {
                                         (EnterTransition.None togetherWith ExitTransition.None).using(null)
                                     } else {
-                                        (fadeIn(tween(260, delayMillis = 50)) + slideInVertically(tween(320, easing = LinearOutSlowInEasing)) { it / 24 })
-                                            .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(220)) { -it / 48 })
+                                        (fadeIn(tween(160)) + slideInVertically(tween(200, easing = LinearOutSlowInEasing)) { it / 24 })
+                                            .togetherWith(fadeOut(tween(100)) + slideOutVertically(tween(150)) { -it / 48 })
                                             .using(null)
                                     }
                                 }, label = "page transition") { visiblePage ->
@@ -1207,13 +1235,13 @@ class MainActivity : ComponentActivity() {
                             } else when (visiblePage) {
                                 "Settings" -> AppSettingsScreen(this@MainActivity, updates, { page = settingsOrigin }, tutorial.progress.completed, tutorial::open) { RecommendationRegionPicker() }
                                 "Library" -> Library(
-                                    likedIds.mapNotNull { knownTracks[it] },
+                                    likedTracks,
                                     likedIds,
                                     playlists,
                                     current,
                                 isPlaying,
                                 { playlist -> selectedPlaylist = playlist.name; page = "Playlist" },
-                                { track -> playSequence(track, likedIds.mapNotNull { knownTracks[it] }) },
+                                { track -> playSequence(track, likedTracks) },
                                 ::toggleLike,
                                 ::choosePlaylist,
                                 downloads,
@@ -1293,11 +1321,11 @@ class MainActivity : ComponentActivity() {
                                                 } finally { spotifyRefreshing = false }
                                             }
                                         },
-                                    ) else Library(likedIds.mapNotNull { knownTracks[it] }, likedIds, playlists, current, isPlaying, { selectedPlaylist = it.name; page = "Playlist" }, ::play, ::toggleLike, ::choosePlaylist, downloads, downloadCategories, downloadStatuses, { downloadDialogError = null; showDownloadDialog = true }, { showCategoryDialog = true }, ::playDownloaded, ::removeAudioDownload, { showNewPlaylistDialog = true }, ::startRadio, playlistFileBusy, backupPlaylists, importPlaylists)
+                                    ) else Library(likedTracks, likedIds, playlists, current, isPlaying, { selectedPlaylist = it.name; page = "Playlist" }, ::play, ::toggleLike, ::choosePlaylist, downloads, downloadCategories, downloadStatuses, { downloadDialogError = null; showDownloadDialog = true }, { showCategoryDialog = true }, ::playDownloaded, ::removeAudioDownload, { showNewPlaylistDialog = true }, ::startRadio, playlistFileBusy, backupPlaylists, importPlaylists)
                                 }
                                 "Explore" -> ExploreScreen(exploreFeed, current, exploreSelection, { exploreSelection = it }, exploreScroll, ::search, ::play, ::toggleLike, ::startRadio, ::choosePlaylist, { exploreTracks = it })
                                 else -> DiscoveryHome(discoveryFeed, discoveryScroll, likedArtists.toList(), current,
-                                    com.nazcarbon.music.data.ListeningProfile.seeds(current, recentListening, likedIds.mapNotNull { knownTracks[it] }, playlists),
+                                    com.nazcarbon.music.data.ListeningProfile.seeds(current, recentListening, likedTracks, playlists),
                                     recommendationRegion, likedIds, ::play, ::toggleLike, ::startRadio, ::choosePlaylist, isPlaying, ::openPlayer,
                                     homeRefreshRequest, homeRefreshRequest != homeRefreshHandled,
                                     { homeRefreshHandled = it }, { homeRefreshRequest++ })
@@ -1310,7 +1338,7 @@ class MainActivity : ComponentActivity() {
                                     "Search" -> visibleSearchResults
                                     "Playlist" -> playlists.firstOrNull { it.name == selectedPlaylist }?.tracks.orEmpty()
                                     "Release" -> releaseTracks
-                                    "Library" -> likedIds.mapNotNull { knownTracks[it] }
+                                    "Library" -> likedTracks
                                     "Up next" -> queueTracks
                                     "Home" -> discoveryFeed.snapshot()
                                     "Explore" -> exploreTracks
@@ -1320,8 +1348,8 @@ class MainActivity : ComponentActivity() {
                             }, onAdd = { chooseTracksForPlaylist(selectedTracks) }, onCancel = { selectedTracks = emptyList() },
                                 onRemove = if (page == "Playlist") ({ removeCollectionTracks(selectedTracks.mapTo(mutableSetOf()) { it.id }) }) else null)
                         }
-                        AnimatedVisibility(showMiniPlayer, enter = fadeIn(tween(200)) + expandVertically(tween(280)),
-                            exit = fadeOut(tween(120)) + shrinkVertically(tween(240))) {
+                        AnimatedVisibility(showMiniPlayer, enter = fadeIn(tween(140)) + expandVertically(tween(180)),
+                            exit = fadeOut(tween(120)) + shrinkVertically(tween(170))) {
                             current?.let { track ->
                                 CurrentSongBar(track, isPlaying, position, duration, seekable, buffering,
                                     { mediaPlayer?.seekTo(it) },
@@ -1546,10 +1574,12 @@ class MainActivity : ComponentActivity() {
 ) {
     val sort = rememberCollectionSort("library")
     val sortedTracks = remember(tracks, sort.value) { sort.value.tracks(tracks) }
-    val sortedPlaylists = when (sort.value) {
-        CollectionSort.TITLE -> playlists.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
-        CollectionSort.TITLE_DESC -> playlists.sortedByDescending { it.name.lowercase(java.util.Locale.ROOT) }
-        else -> playlists
+    val sortedPlaylists = remember(playlists, sort.value) {
+        when (sort.value) {
+            CollectionSort.TITLE -> playlists.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+            CollectionSort.TITLE_DESC -> playlists.sortedByDescending { it.name.lowercase(java.util.Locale.ROOT) }
+            else -> playlists
+        }
     }
     var playlistFilesMenu by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("All") }
@@ -1557,12 +1587,16 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(categories) {
         if (selectedCategory !in categories) selectedCategory = "All"
     }
-    val sortedDownloads = when (sort.value) {
-        CollectionSort.TITLE -> downloads.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
-        CollectionSort.TITLE_DESC -> downloads.sortedByDescending { it.title.lowercase(java.util.Locale.ROOT) }
-        else -> downloads
+    val sortedDownloads = remember(downloads, sort.value) {
+        when (sort.value) {
+            CollectionSort.TITLE -> downloads.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
+            CollectionSort.TITLE_DESC -> downloads.sortedByDescending { it.title.lowercase(java.util.Locale.ROOT) }
+            else -> downloads
+        }
     }
-    val visibleDownloads = sortedDownloads.filter { selectedCategory == "All" || it.category.equals(selectedCategory, ignoreCase = true) }
+    val visibleDownloads = remember(sortedDownloads, selectedCategory) {
+        if (selectedCategory == "All") sortedDownloads else sortedDownloads.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+    }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = PipesSpace.Page)) {
             item(key = "library-header") {
@@ -1815,9 +1849,12 @@ class MainActivity : ComponentActivity() {
     val sort = rememberCollectionSort("playlist:${playlist.name}")
     var offlineOnly by rememberSaveable(playlist.name) { mutableStateOf(false) }
     val states = LocalDownloadStates.current
-    val offlineTracks = playlist.tracks.filter { states[it.id] == DownloadState.SAVED || com.nazcarbon.music.data.OfflinePlayback.isLocal(it) }
-    val sortedTracks = sort.value.tracks(if (offlineOnly) offlineTracks else playlist.tracks)
-    val playableTracks = sortedTracks.filterNot(PlaylistFiles::needsAudio)
+    val offlineTracks = remember(playlist.tracks, states) {
+        playlist.tracks.filter { states[it.id] == DownloadState.SAVED || com.nazcarbon.music.data.OfflinePlayback.isLocal(it) }
+    }
+    val visibleTracks = if (offlineOnly) offlineTracks else playlist.tracks
+    val sortedTracks = remember(visibleTracks, sort.value) { sort.value.tracks(visibleTracks) }
+    val playableTracks = remember(sortedTracks) { sortedTracks.filterNot(PlaylistFiles::needsAudio) }
     val saved = offlineTracks.size
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -1908,7 +1945,7 @@ class MainActivity : ComponentActivity() {
     onSave: (MusicTrack) -> Unit,
     liked: Set<String>,
 ) {
-    val following = upcoming.filter { it in tracks.indices }
+    val following = remember(upcoming, tracks.size) { upcoming.filter { it in tracks.indices } }
     Column(Modifier.fillMaxSize()) {
         Text("Up next", color = PipesPalette.Heading, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         Text(
@@ -2177,7 +2214,7 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
     onQueue: () -> Unit,
     radioLoading: Boolean,
     queueCount: Int,
-    position: Long,
+    position: LongState,
     duration: Long,
     seekable: Boolean,
     buffering: Boolean,

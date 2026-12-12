@@ -34,7 +34,9 @@ internal fun FeaturedMusicCarousel(tracks: List<MusicTrack>, current: MusicTrack
     onPlay: (MusicTrack) -> Unit, onOpen: () -> Unit, onLike: (MusicTrack) -> Unit,
     onRadio: (MusicTrack) -> Unit, onSave: (MusicTrack) -> Unit,
 ) {
-    val cards = (listOfNotNull(current) + tracks).distinctBy { it.id }.take(6)
+    val cards = remember(current, tracks) {
+        (listOfNotNull(current).asSequence() + tracks.asSequence()).distinctBy { it.id }.take(6).toList()
+    }
     if (cards.isEmpty()) return
     key(current?.id) {
         val pager = rememberPagerState(pageCount = { cards.size })

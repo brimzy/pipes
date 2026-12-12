@@ -6,6 +6,20 @@ import org.junit.Test
 class DiscoveryFeedTest {
     private fun song(id: String, artist: String = "Artist $id") = MusicTrack(id, "Song $id", artist, 210, "", "", "https://song/$id")
 
+    @Test fun `home samples only six entries from a long playlist`() {
+        var reads = 0
+        val tracks = object : AbstractList<MusicTrack>() {
+            override val size = 12000
+            override fun get(index: Int): MusicTrack {
+                reads++
+                return song(index.toString())
+            }
+        }
+        val seeds = ListeningProfile.seeds(null, emptyList(), emptyList(), listOf(MusicPlaylist("Library", tracks)))
+        assertEquals(listOf("0", "2000", "4000", "6000", "8000", "10000"), seeds.map { it.id })
+        assertEquals(6, reads)
+    }
+
     @Test fun `cold home uses saved playlists when nothing is currently playing`() {
         val saved = song("saved", "Dream pop artist")
         val seeds = ListeningProfile.seeds(null, emptyList(), emptyList(), listOf(MusicPlaylist("Mine", listOf(saved))))

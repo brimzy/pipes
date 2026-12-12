@@ -204,15 +204,28 @@ object AudioDownloads {
             else -> false
         }
 
-    fun status(manager: DownloadManager, id: Long): AudioDownloadStatus? = runCatching {
-        manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-            if (!cursor.moveToFirst()) return@use null
-            AudioDownloadStatus(
-                status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                downloadedBytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                totalBytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
-                reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
-            )
+    fun status(manager: DownloadManager, id: Long): AudioDownloadStatus? = statuses(manager, listOf(id))[id]
+
+    internal fun statuses(manager: DownloadManager, ids: List<Long>): Map<Long, AudioDownloadStatus?> {
+        val results = mutableMapOf<Long, AudioDownloadStatus?>()
+        for (batch in ids.chunked(200)) {
+            runCatching {
+                manager.query(DownloadManager.Query().setFilterById(*batch.toLongArray()))?.use { cursor ->
+                    val rows = batch.associateWithTo(mutableMapOf<Long, AudioDownloadStatus?>()) { null }
+                    val id = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                    val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                    val downloaded = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                    val total = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                    val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                    while (cursor.moveToNext()) {
+                        rows[cursor.getLong(id)] = AudioDownloadStatus(
+                            cursor.getInt(status), cursor.getLong(downloaded), cursor.getLong(total), cursor.getInt(reason),
+                        )
+                    }
+                    results.putAll(rows)
+                }
+            }
         }
-    }.getOrNull()
+        return results
+    }
 }

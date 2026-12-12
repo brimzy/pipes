@@ -6,6 +6,16 @@ internal object PlaybackOrder {
         return if (position < 0) emptyList() else order.drop(position + 1)
     }
 
+    inline fun upcoming(count: Int, current: Int, limit: Int, next: (Int) -> Int): List<Int> = buildList {
+        if (current !in 0 until count) return@buildList
+        var index = current
+        while (size < minOf(count - 1, limit)) {
+            index = next(index)
+            if (index !in 0 until count) break
+            add(index)
+        }
+    }
+
     fun existingUpcoming(ids: List<String>, order: List<Int>, current: Int, id: String): Int? =
         upcoming(order, current).firstOrNull { ids[it] == id }
 

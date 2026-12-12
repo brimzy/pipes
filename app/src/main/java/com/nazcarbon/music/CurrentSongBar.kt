@@ -29,7 +29,7 @@ import com.nazcarbon.music.ui.theme.PipesPalette as P
 
 @Composable
 internal fun CurrentSongBar(
-    track: MusicTrack, playing: Boolean, position: Long, duration: Long,
+    track: MusicTrack, playing: Boolean, position: androidx.compose.runtime.LongState, duration: Long,
     seekable: Boolean, buffering: Boolean, onSeek: (Long) -> Unit,
     openPlayer: () -> Unit, toggle: () -> Unit, onClose: () -> Unit,
     previous: () -> Unit, next: () -> Unit, hasNext: Boolean,

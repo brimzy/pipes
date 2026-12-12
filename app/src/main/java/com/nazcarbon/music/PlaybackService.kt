@@ -407,7 +407,7 @@ class PlaybackService : MediaLibraryService() {
         val queueSession = extras.getString(AUTO_QUEUE_SESSION_KEY) ?: return
         if (!extras.getBoolean(AUTO_QUEUE_METADATA_KEY) || player.repeatMode != Player.REPEAT_MODE_OFF) return
         if (android.os.SystemClock.elapsedRealtime() < queueRetryAfter ||
-            player.upcomingIndices().size > 10 || isRefillingQueue) return
+            isRefillingQueue || player.upcomingIndices(limit = 11).size > 10) return
         val seed = trackFromItem(current)
         val isRadio = extras.getBoolean(RADIO_METADATA_KEY)
         isRefillingQueue = true
@@ -435,7 +435,10 @@ class PlaybackService : MediaLibraryService() {
                     catch (_: Exception) { emptyList() }
                     if (!sessionStillActive()) return@launch
                     fallbackCandidates += candidates
-                    val fresh = MusicRecommendations.discovery(seed, candidates, history)
+                    val fresh = withContext(Dispatchers.Default) {
+                        MusicRecommendations.discovery(seed, candidates, history)
+                    }
+                    if (!sessionStillActive()) return@launch
                     if (fresh.isNotEmpty()) {
                         appendTracks(player, fresh, queueSession, isRadio)
                         added = fresh.size
@@ -448,7 +451,10 @@ class PlaybackService : MediaLibraryService() {
                     val recent = order.take(position).takeLast(8).map { trackFromItem(player.getMediaItemAt(it)) }
                     val queued = (listOf(player.currentMediaItemIndex) + player.upcomingIndices())
                         .map { trackFromItem(player.getMediaItemAt(it)) }
-                    val continued = MusicRecommendations.continuation(seed, fallbackCandidates, queued, recent)
+                    val continued = withContext(Dispatchers.Default) {
+                        MusicRecommendations.continuation(seed, fallbackCandidates, queued, recent)
+                    }
+                    if (!sessionStillActive()) return@launch
                     appendTracks(player, continued, queueSession, isRadio)
                     added = continued.size
                 }

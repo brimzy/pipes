@@ -7,11 +7,20 @@ import com.nazcarbon.music.data.PlaybackOrder
 /** Traverse the actual shuffle order without wrapping repeat-all back to the start. */
 internal fun Player.playbackOrder(): List<Int> = buildList {
     val timeline = currentTimeline
-    var index = timeline.getFirstWindowIndex(shuffleModeEnabled)
-    while (index != C.INDEX_UNSET && size < mediaItemCount) {
+    val shuffled = shuffleModeEnabled
+    val count = timeline.windowCount
+    var index = timeline.getFirstWindowIndex(shuffled)
+    while (index != C.INDEX_UNSET && size < count) {
         add(index)
-        index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffleModeEnabled)
+        index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffled)
     }
 }
 
-internal fun Player.upcomingIndices(): List<Int> = PlaybackOrder.upcoming(playbackOrder(), currentMediaItemIndex)
+/** Only visit upcoming items. Autoplay needs to look ahead at most eleven tracks. */
+internal fun Player.upcomingIndices(limit: Int = Int.MAX_VALUE): List<Int> {
+    val timeline = currentTimeline
+    val shuffled = shuffleModeEnabled
+    return PlaybackOrder.upcoming(timeline.windowCount, currentMediaItemIndex, limit) { index ->
+        timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffled)
+    }
+}

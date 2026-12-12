@@ -40,6 +40,9 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
     val dragged by interactions.collectIsDraggedAsState()
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
+    // Interpolate in the drawing phase so playback frames do not recompose the slider or labels.
+    val cursorPosition = animateFloatAsState(value, tween(if (playing) 300 else 0,
+        easing = androidx.compose.animation.core.LinearEasing), label = "playhead")
     val reactive = playing && !compact && !dragged && !pressed
     val audioLevels = rememberAudioLevels(reactive)
     val activity by animateFloatAsState(if (reactive) 1f else 0f, tween(180), label = "waveform activity")
@@ -51,7 +54,7 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
         track = { state ->
             Spacer(Modifier.fillMaxWidth().height(if (compact) 24.dp else 60.dp).graphicsLayer().drawWithCache {
                 val count = (size.width / 3.dp.toPx()).toInt().coerceAtLeast(1)
-                val bars = List(count) { i ->
+                val bars = List(if (compact) 0 else count) { i ->
                     val x = (i + .5f) * size.width / count
                     val envelope = .25f + .75f * sin(i * .13f).let { it * it }
                     val height = 4.dp.toPx() + 26.dp.toPx() * envelope * (.35f + .65f * sin(i * 1.71f).let { it * it })
@@ -67,7 +70,7 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
                     val glowScale = 1f + 1.2f * interactionLight
                     val radius = glowRadius * glowScale
                     val levels = audioLevels.value
-                    val fraction = ((state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
+                    val fraction = (((if (playing) cursorPosition.value else state.value) - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
                     val cursor = size.width * fraction
                     if (enabled) {
                         withTransform({
@@ -150,12 +153,12 @@ internal fun CarbonPlayButton(playing: Boolean, buffering: Boolean, onClick: () 
 }
 
 @Composable
-internal fun PlayerSeekControls(position: Long, duration: Long, seekable: Boolean, playing: Boolean, onSeek: (Long) -> Unit, compact: Boolean = false) {
+internal fun PlayerSeekControls(positionState: LongState, duration: Long, seekable: Boolean, playing: Boolean, onSeek: (Long) -> Unit, compact: Boolean = false) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var drag by remember { mutableStateOf<Float?>(null) }
     var pending by remember { mutableStateOf<Float?>(null) }
-    val animated by animateFloatAsState(position.toFloat(), tween(if (playing && pending == null) 300 else 0), label = "playhead")
-    val progress = (drag ?: pending ?: animated).coerceIn(0f, duration.coerceAtLeast(1).toFloat())
+    val position = positionState.longValue
+    val progress = (drag ?: pending ?: position.toFloat()).coerceIn(0f, duration.coerceAtLeast(1).toFloat())
     LaunchedEffect(position, pending) {
         if (pending != null && abs(position - pending!!.toLong()) < 1000) pending = null
     }

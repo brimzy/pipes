@@ -202,15 +202,15 @@ private fun TutorialNavigationPractice() {
 
 @Composable
 private fun TutorialPlayerPractice() {
-    var position by rememberSaveable { mutableLongStateOf(45_000L) }
+    val position = rememberSaveable { mutableLongStateOf(45_000L) }
     var status by rememberSaveable { mutableStateOf("Drag the waveform. This practice player is silent.") }
     TutorialPracticeSurface {
         Text("Try the player controls", style = MaterialTheme.typography.titleSmall)
-        PlayerSeekControls(position, 180_000L, true, false, { position = it; status = "Position saved. In a playing song, audio jumps here on release." })
+        PlayerSeekControls(position, 180_000L, true, false, { position.longValue = it; status = "Position saved. In a playing song, audio jumps here on release." })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = { status = "Minimized: music keeps playing while you browse." }) { Icon(Icons.Default.KeyboardArrowDown, "Practice minimize") }
             TextButton(onClick = { status = "Paused: your place and queue are kept." }) { Text("Pause") }
-            IconButton(onClick = { position = 0L; status = "Closed: playback stops and the queue is cleared." }) { Icon(Icons.Default.Close, "Practice stop") }
+            IconButton(onClick = { position.longValue = 0L; status = "Closed: playback stops and the queue is cleared." }) { Icon(Icons.Default.Close, "Practice stop") }
         }
         Text(status, style = MaterialTheme.typography.bodyMedium, color = P.TextSoft, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }

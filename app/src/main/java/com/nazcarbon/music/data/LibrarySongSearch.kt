@@ -2,14 +2,17 @@ package com.nazcarbon.music.data
 
 import java.util.Locale
 
-object LibrarySongSearch {
-    fun merge(query: String, collections: List<MusicPlaylist>, online: List<MusicTrack>): List<MusicTrack> {
-        val terms = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotBlank() }
+/** Build once per library snapshot, then reuse normalized text as the query changes. */
+class LibrarySongSearch(collections: List<MusicPlaylist>) {
+    private val entries = collections.flatMap { playlist ->
+        playlist.tracks.map { track -> track to "${track.title} ${track.artist}".lowercase(Locale.ROOT) }
+    }
+    private val spaces = Regex("\\s+")
+
+    fun merge(query: String, online: List<MusicTrack>): List<MusicTrack> {
+        val terms = query.trim().lowercase(Locale.ROOT).split(spaces).filter { it.isNotBlank() }
         if (terms.isEmpty() || YouTubeLinks.parse(query) != null || SpotifyLinks.isSpotifyLink(query)) return online
-        val saved = collections.flatMap { it.tracks }.filter { track ->
-            val text = "${track.title} ${track.artist}".lowercase(Locale.ROOT)
-            terms.all { it in text }
-        }
-        return (saved + online).distinctBy { it.id }.distinctBy { it.pageUrl }
+        val saved = entries.asSequence().filter { (_, text) -> terms.all { it in text } }.map { it.first }
+        return (saved + online.asSequence()).distinctBy { it.id }.distinctBy { it.pageUrl }.toList()
     }
 }

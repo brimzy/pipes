@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,7 +53,7 @@ import java.io.IOException
 internal fun PlayerLyrics(
     track: MusicTrack,
     duration: Long,
-    position: Long,
+    position: LongState,
     playing: Boolean,
     readPosition: (String) -> Long?,
     onSeek: ((Long) -> Unit)?,
@@ -94,7 +96,7 @@ internal fun PlayerLyrics(
         else -> {
             val list = rememberLazyListState()
             val wordSynced = remember(lyrics) { lyrics.timed.any { it.words.isNotEmpty() } }
-            var sampledPosition by remember(track.id) { mutableLongStateOf(position) }
+            var sampledPosition by remember(track.id) { mutableLongStateOf(position.longValue) }
             val latestReadPosition by rememberUpdatedState(readPosition)
             LaunchedEffect(track.id, playing, wordSynced) {
                 while (playing && wordSynced) {
@@ -102,8 +104,16 @@ internal fun PlayerLyrics(
                     delay(25)
                 }
             }
-            val lyricPosition = if (playing && wordSynced) sampledPosition else position
-            val active = lyrics.activeLine(lyricPosition)
+            val highlight by remember(lyrics, playing, wordSynced, position) {
+                derivedStateOf {
+                    val ms = if (playing && wordSynced) sampledPosition else position.longValue
+                    val active = lyrics.activeLine(ms)
+                    val line = lyrics.timed.getOrNull(active)
+                    val visible = line != null && (line.endMs == null || ms < line.endMs)
+                    Triple(active, visible, if (line != null && visible) line.activeWord(ms) else -1)
+                }
+            }
+            val (active, visible, activeWord) = highlight
             LaunchedEffect(active) {
                 list.animateScrollToItem(active.coerceAtLeast(0), -list.layoutInfo.viewportSize.height / 4)
             }
@@ -115,11 +125,11 @@ internal fun PlayerLyrics(
             ) {
                 itemsIndexed(lyrics.timed) { index, line ->
                     if (line.text.isNotBlank()) {
-                        val highlighted = index == active && (line.endMs == null || lyricPosition < line.endMs)
+                        val highlighted = index == active && visible
                         LyricsLine(
                             line,
                             highlighted,
-                            if (highlighted) line.activeWord(lyricPosition) else -1,
+                            if (highlighted) activeWord else -1,
                             onSeek,
                         )
                     }
