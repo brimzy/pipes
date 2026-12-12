@@ -13,14 +13,54 @@ object MusicRecommendations {
     private fun similarity(a: Set<String>, b: Set<String>): Double =
         if (a.isEmpty() || b.isEmpty()) 0.0 else a.intersect(b).size.toDouble() / a.union(b).size
 
+    private val alternateRecording = Regex(
+        "\\b(instrumentals?|karaoke|backing track|minus one|no vocals?|piano version|reprise|sing[- ]a[- ]long|korean (version|cast|recording)|한국어|한국판)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val hangul = Regex("[가-힣]")
+
+    private fun credits(track: MusicTrack) = track.artist.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    internal fun recordingQueries(track: MusicTrack): List<String> {
+        val artists = credits(track)
+        val cast = artists.firstOrNull { it.contains("cast of ", true) }
+        val lead = artists.firstOrNull().orEmpty()
+        return listOf(
+            listOfNotNull(track.title, lead, cast ?: artists.getOrNull(1)).distinct().joinToString(" "),
+            "${track.title} $lead",
+        ).distinct()
+    }
+
     fun matchScore(wanted: MusicTrack, candidate: MusicTrack): Double {
-        val title = similarity(tokens(wanted.title), tokens(candidate.title))
-        val artist = similarity(tokens(wanted.artist), tokens(candidate.artist))
-        if (title < 0.45 || artist == 0.0) return 0.0
-        val duration = if (wanted.durationSeconds > 0 && candidate.durationSeconds > 0)
-            (1.0 - abs(wanted.durationSeconds - candidate.durationSeconds).toDouble() / wanted.durationSeconds).coerceAtLeast(0.0) else 0.5
-        val unwantedVariant = variants.findAll(candidate.title).map { it.value.lowercase() }.any { !wanted.title.contains(it, true) }
-        return 0.65 * title + 0.30 * artist + 0.05 * duration - if (unwantedVariant) 0.3 else 0.0
+        val source = "${wanted.title} ${wanted.artist}"
+        val result = "${candidate.title} ${candidate.artist}"
+        if (alternateRecording.findAll(result).any { !source.contains(it.value, true) }) return 0.0
+        val artists = credits(wanted).map { tokens(it) }.filter { it.isNotEmpty() }
+        val expected = tokens(wanted.title)
+        val rawTitle = tokens(candidate.title)
+        val embedded = artists.filter { rawTitle.containsAll(it) }
+        val extraCredits = embedded.flatten().toSet() - expected
+        val title = similarity(expected, rawTitle - extraCredits - setOf("feat", "featuring", "ft"))
+        val performers = tokens(candidate.artist)
+        val shared = artists.filter { performers.containsAll(it) }
+        if (artists.size > 1 && hangul.containsMatchIn(result) && !hangul.containsMatchIn(source) &&
+            (shared + embedded).distinct().size < 2) return 0.0
+        // A cast recording can be uploaded by the show's own channel.
+        val showChannel = credits(wanted).any { credit ->
+            credit.contains("cast of ", true) && tokens(credit.lowercase().substringAfter("cast of ")) == performers
+        }
+        val artist = if (shared.isNotEmpty() || showChannel) 1.0 else similarity(tokens(wanted.artist), performers)
+        if (title < 0.45 || artist < 0.35) return 0.0
+        val timed = wanted.durationSeconds > 0 && candidate.durationSeconds > 0
+        val delta = abs(wanted.durationSeconds - candidate.durationSeconds)
+        if (timed && delta > maxOf(15L, wanted.durationSeconds / 10)) return 0.0
+        // A shared show name alone cannot distinguish casts.
+        if (artists.size > 1 && shared.size == 1 && shared.single().size == 1 && embedded.all { it in shared } &&
+            (!timed || delta > 5)) return 0.0
+        val duration = if (timed) 1.0 / (1.0 + delta / 5.0) else 0.25
+        val unwantedVariant = variants.findAll(candidate.title).any { !wanted.title.contains(it.value, true) }
+        val fullCredit = similarity(tokens(wanted.artist), performers + extraCredits)
+        return 0.45 * title + 0.20 * artist + 0.15 * fullCredit + 0.20 * duration - if (unwantedVariant) 0.3 else 0.0
     }
 
     fun isMusic(track: MusicTrack): Boolean = track.durationSeconds in 30..1200 && !noise.containsMatchIn(track.title)

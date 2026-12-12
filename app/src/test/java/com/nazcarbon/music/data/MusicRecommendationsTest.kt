@@ -17,6 +17,40 @@ class MusicRecommendationsTest {
         assertTrue(MusicRecommendations.matchScore(wanted, original) > MusicRecommendations.matchScore(wanted, cover))
     }
 
+    @Test fun `cast credits in YouTube titles distinguish SIX recordings`() {
+        listOf(
+            Triple("No Way", "Adrianna Hicks", 251L),
+            Triple("All You Wanna Do", "Samantha Pauly", 462L),
+            Triple("Get Down", "Brittney Mack", 283L),
+        ).forEach { (title, performer, duration) ->
+            val wanted = song("spotify", title, "SIX, $performer", duration)
+            val video = song("video", "SIX (featuring $performer) - $title", "SIX", duration + 1)
+            val audio = song("audio", "$title (feat. $performer)", "SIX", duration + 1)
+            assertTrue(MusicRecommendations.matchScore(wanted, video) > 0.9)
+            assertTrue(MusicRecommendations.matchScore(wanted, audio) > 0.9)
+            for (other in listOf("$title (Korean Version)", "$title (한국어)", "$title (Sing-A-Long)")) {
+                assertEquals(0.0, MusicRecommendations.matchScore(wanted, song("other", other, "SIX", duration)), 0.0)
+            }
+            assertEquals(0.0, MusicRecommendations.matchScore(wanted, song("other", title, "SIX", duration - 11)), 0.0)
+        }
+    }
+
+    @Test fun `Hamilton accepts an individual cast member and preserves requested variants`() {
+        val wanted = song("spotify", "Alexander Hamilton", "Leslie Odom Jr., Daveed Diggs, Original Broadway Cast of Hamilton", 236)
+        val lead = song("lead", wanted.title, "Leslie Odom Jr.", 237)
+        assertTrue(MusicRecommendations.matchScore(wanted, lead) > 0.8)
+        assertTrue(MusicRecommendations.recordingQueries(wanted).first().contains("Original Broadway Cast of Hamilton"))
+        val cast = song("cast", "The Reynolds Pamphlet", "Original Broadway Cast of Hamilton", 128)
+        val channel = song("video", "The Reynolds Pamphlet from HAMILTON", "Hamilton", 129)
+        assertTrue(MusicRecommendations.matchScore(cast, channel) > 0.55)
+        assertEquals(0.0, MusicRecommendations.matchScore(cast, channel.copy(title = "The Reynolds Pamphlet (Instrumental)")), 0.0)
+        for (suffix in listOf("Instrumental", "Karaoke", "Reprise", "Korean Version")) {
+            val variant = lead.copy(title = "${lead.title} ($suffix)")
+            assertEquals(0.0, MusicRecommendations.matchScore(wanted, variant), 0.0)
+            assertTrue(MusicRecommendations.matchScore(variant, variant) > 0.9)
+        }
+    }
+
     @Test fun `radio excludes seed duplicates spoken content and long mixes`() {
         val seed = song("seed", "Seed")
         val candidates = listOf(seed, song("a", "Fresh song"), song("b", "Fresh song"),

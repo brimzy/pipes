@@ -20,6 +20,24 @@ class SpotifyLinksTest {
         assertEquals(expected, SpotifyLinks.canonicalTrackUrl("spotify:track:$id"))
     }
 
+    @Test fun `album shares resolve in track order and defer audio searches`() {
+        val album = "1kCHru7uhxBUdzkm4gzRQc"
+        assertEquals(album, SpotifyLinks.albumId("https://open.spotify.com/album/$album?si=shared"))
+        assertEquals(album, SpotifyLinks.albumId("spotify:album:$album"))
+        assertNull(SpotifyLinks.albumId("https://open.spotify.com.evil.test/album/$album"))
+        assertNull(SpotifyLinks.albumId("https://open.spotify.com/track/$id"))
+        val html = """<script id="__NEXT_DATA__">{"props":{"pageProps":{"state":{"data":{"entity":{
+            "type":"album","name":"Hamilton","trackList":[
+            {"entityType":"track","uri":"spotify:track:$id","title":"Alexander Hamilton","subtitle":"Leslie Odom Jr.","duration":236737},
+            {"entityType":"track","uri":"spotify:track:$id","title":"Aaron Burr, Sir","subtitle":"Lin-Manuel Miranda","duration":156630}
+            ]}}}}}}</script>"""
+        val tracks = SpotifyLinks.albumTracks(html)
+        assertEquals(listOf("Alexander Hamilton", "Aaron Burr, Sir"), tracks.map { it.title })
+        assertEquals(236L, tracks.first().durationSeconds)
+        assertEquals("spotify-search:$id", tracks.first().pageUrl)
+        assertNotEquals(tracks.first().id, tracks.last().id)
+    }
+
     @Test fun `non tracks and lookalike hosts are rejected`() {
         assertFalse(SpotifyLinks.isSpotifyLink("https://open.spotify.com.evil.test/track/$id"))
         assertTrue(SpotifyLinks.isSpotifyLink("https://open.spotify.com/album/$id"))

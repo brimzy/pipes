@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Pipes 5.1.60 — a music player with artwork discovery, song radio, and local audio.</strong><br />
+  <strong>Pipes 5.1.76 — a music player with artwork discovery, song radio, and local audio.</strong><br />
   Monochrome charcoal surfaces. An artwork atmosphere that follows your music. Neutral text and small color accents for active controls. Your library, queue, and playback in one place.
 </p>
 
@@ -72,7 +72,7 @@ Each lesson has a **Try…** button that opens the relevant part of the real app
 | **Learn Pipes** | Seven resumable lessons, silent navigation and waveform practice, and shortcuts into the actual app. |
 | **Your library** | Save liked songs, create and edit named playlists or custom albums, bulk-add music, and revisit recent searches. |
 | **Spotify playlist sync** | Imported public playlists refresh when Pipes is open or resumed, with a manual Refresh now action. New songs also appear in Search. |
-| **Search links** | Paste YouTube videos, playlists and radio mixes, or Spotify songs and public playlists directly into search. |
+| **Search links** | Paste YouTube videos, playlists and radio mixes, or Spotify songs, albums and public playlists directly into search. |
 | **Local audio** | Open files including FLAC and WAV in their original format. |
 | **Offline downloads** | Download songs, whole playlists or albums, direct HTTPS audio files, or accessible public Instagram videos; organize downloads into categories. |
 

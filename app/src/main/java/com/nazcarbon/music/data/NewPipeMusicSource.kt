@@ -493,12 +493,29 @@ class NewPipeMusicSource {
     fun playableTrack(track: MusicTrack): MusicTrack {
         require(!PlaylistFiles.needsAudio(track)) { "Open the playlist and link the local audio file first." }
         if (!track.pageUrl.startsWith("spotify-search:")) return track.copy(pageUrl = track.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
-        val key = "${track.title.lowercase()}|${track.artist.lowercase()}"
+        val key = track.pageUrl
         matches[key]?.let { return it.copy(id = track.id, title = track.title, artist = track.artist) }
-        val ranked = searchSongs("${track.title} ${track.artist}")
-            .sortedByDescending { MusicRecommendations.matchScore(track, it) }
-        val match = ranked.firstOrNull { MusicRecommendations.matchScore(track, it) >= 0.40 }
-            ?: error("Couldn't find a matching recording for ${track.title} by ${track.artist}.")
+        var best: MusicTrack? = null
+        var bestScore = 0.55
+        val queries = MusicRecommendations.recordingQueries(track)
+        val searches = queries.map { it to YoutubeSearchQueryHandlerFactory.MUSIC_SONGS } +
+            (queries.first() to YoutubeSearchQueryHandlerFactory.VIDEOS)
+        for ((query, filter) in searches) {
+            val candidates = try {
+                searchSongs(query, filter)
+            } catch (_: org.schabi.newpipe.extractor.search.SearchExtractor.NothingFoundException) {
+                continue
+            }
+            for (candidate in candidates) {
+                val score = MusicRecommendations.matchScore(track, candidate)
+                if (score > bestScore) {
+                    bestScore = score
+                    best = candidate
+                }
+            }
+            if (bestScore >= 0.8) break
+        }
+        val match = best ?: error("Couldn't find a matching recording for ${track.title} by ${track.artist}.")
         val canonical = match.copy(pageUrl = match.pageUrl.replace("https://music.youtube.com/", "https://www.youtube.com/"))
         matches[key] = canonical
         return canonical.copy(id = track.id, title = track.title, artist = track.artist)

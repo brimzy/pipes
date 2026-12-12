@@ -32,6 +32,9 @@ object SpotifyPlaylists {
             .find(html)?.groupValues?.get(1) ?: error("Spotify didn't return playlist data.")
         val entity = JSONObject(payload).getJSONObject("props").getJSONObject("pageProps")
             .getJSONObject("state").getJSONObject("data").getJSONObject("entity")
+        val artwork = if (entity.optString("type") == "album") {
+            entity.optJSONObject("visualIdentity")?.optJSONArray("image")?.optJSONObject(0)?.optString("url").orEmpty()
+        } else ""
         val rows = entity.getJSONArray("trackList")
         val tracks = (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
@@ -40,7 +43,7 @@ object SpotifyPlaylists {
             val artist = row.optString("subtitle").trim()
             val id = row.optString("uri").substringAfterLast(':')
             if (title.isBlank() || artist.isBlank() || !spotifyId.matches(id)) null
-            else SpotifyPlaylistTrack(title, artist, id, row.optLong("duration") / 1000)
+            else SpotifyPlaylistTrack(title, artist, id, row.optLong("duration") / 1000, artwork)
         }
         require(tracks.isNotEmpty()) { "Spotify didn't expose any songs in this playlist." }
         return SpotifyPlaylistPreview(entity.getString("name"), tracks, total.coerceAtLeast(tracks.size))

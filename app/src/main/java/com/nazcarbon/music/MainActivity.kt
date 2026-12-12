@@ -445,8 +445,13 @@ class MainActivity : ComponentActivity() {
                 val songSearch = remember {
                     SongSearch(searchScope, { text ->
                         val youtube = YouTubeLinks.parse(text)
+                        val albumId = SpotifyLinks.albumId(text)
                         if (youtube != null) {
                             withContext(Dispatchers.IO) { source.searchYouTubeLink(youtube) }
+                        } else if (albumId != null) {
+                            val album = withContext(Dispatchers.IO) { SpotifyLinks.loadAlbum(albumId) }
+                            saveHistory(com.nazcarbon.music.data.SearchHistory.add(searchHistory, "https://open.spotify.com/album/$albumId"))
+                            album
                         } else {
                             val terms = withContext(Dispatchers.IO) {
                                 if (SpotifyLinks.isSpotifyLink(text)) SpotifyLinks.searchQuery(text) else text
