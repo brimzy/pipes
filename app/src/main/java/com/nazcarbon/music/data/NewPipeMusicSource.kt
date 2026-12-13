@@ -369,9 +369,9 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         extractor.fetchPage()
         var page = extractor.initialPage
         val items = mutableListOf<InfoItem>()
-        repeat(maxPages) {
+        repeat(maxPages) { index ->
             items += page.items
-            if (!page.hasNextPage()) return items
+            if (index + 1 == maxPages || !page.hasNextPage()) return items
             page = runCatching { extractor.getPage(page.nextPage) }.getOrNull() ?: return items
         }
         return items
@@ -472,16 +472,29 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         } }.awaitAll().flatten()
         results
             .filter { it.belongsTo(artist) }
-            .map { item ->
-            ArtistRelease(
-                title = item.name,
-                url = item.url,
-                thumbnailUrl = item.thumbnails.lastOrNull()?.url.orEmpty(),
-                trackCount = item.streamCount.coerceAtLeast(0),
-                kind = releaseKind(item.name, item.streamCount),
-                year = releaseYear(item.name),
-            )
-        }.distinctBy { it.url }
+            .distinctBy { it.url }
+            .map { it.albumRelease() }
+    }
+
+    private fun PlaylistInfoItem.albumRelease(artist: String = "") = ArtistRelease(
+        title = name,
+        url = url,
+        thumbnailUrl = thumbnails.lastOrNull()?.url.orEmpty(),
+        trackCount = streamCount.coerceAtLeast(0),
+        kind = releaseKind(name, streamCount),
+        year = releaseYear(name),
+        artistName = artist,
+    )
+
+    fun searchAlbums(query: String): List<ArtistRelease> {
+        val items = try {
+            searchMusicAlbums(query, 1)
+        } catch (_: org.schabi.newpipe.extractor.search.SearchExtractor.NothingFoundException) {
+            return emptyList()
+        }
+        return items.distinctBy { it.url }.map { item ->
+            item.albumRelease(item.uploaderName.orEmpty().ifBlank { "Various artists" })
+        }
     }
 
     private fun searchMusicAlbums(query: String, maxPages: Int): List<PlaylistInfoItem> {

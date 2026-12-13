@@ -14,6 +14,7 @@ data class ArtistRelease(
     val trackCount: Long = 0,
     val kind: String = "Release",
     val year: Int? = null,
+    val artistName: String = "",
 )
 
 data class ArtistDiscography(

@@ -142,6 +142,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -299,6 +300,12 @@ class MainActivity : ComponentActivity() {
                 var settingsOrigin by remember { mutableStateOf("Home") }
                 var previousPage by remember { mutableStateOf("Home") }
                 var artistSearchOrigin by remember { mutableStateOf("Search") }
+                var releaseOrigin by remember { mutableStateOf("Artist") }
+                var albumsOnly by remember { mutableStateOf(false) }
+                var albums by remember { mutableStateOf<List<ArtistRelease>?>(null) }
+                val albumScroll = key(query) { androidx.compose.foundation.lazy.rememberLazyListState() }
+                var albumError by remember { mutableStateOf(false) }
+                var albumRetry by remember { mutableIntStateOf(0) }
                 var artistQuery by remember { mutableStateOf("") }
                 var artistResults by remember { mutableStateOf<List<MusicArtist>>(emptyList()) }
                 var selectedArtist by remember { mutableStateOf<ArtistDiscography?>(null) }
@@ -395,7 +402,7 @@ class MainActivity : ComponentActivity() {
                         "Now playing" -> previousPage
                         "Up next" -> "Now playing"
                         "Playlist" -> "Library"
-                        "Release" -> "Artist"
+                        "Release" -> releaseOrigin
                         "Artist" -> "Artist Search"
                         "Artist Search" -> artistSearchOrigin
                         "Search", "Explore", "Library" -> "Home"
@@ -530,7 +537,22 @@ class MainActivity : ComponentActivity() {
                         loading = false
                     }
                 }
+                LaunchedEffect(query, albumsOnly, albumRetry) {
+                    if (!albumsOnly || query.isBlank()) return@LaunchedEffect
+                    val terms = query.trim()
+                    delay(400)
+                    saveHistory(com.nazcarbon.music.data.SearchHistory.add(searchHistory, terms))
+                    try {
+                        albums = withContext(Dispatchers.IO) { source.searchAlbums(terms) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        albumError = true
+                    }
+                }
+
                 fun search(text: String) {
+                    if (SpotifyLinks.isSpotifyLink(text) || YouTubeLinks.parse(text) != null) albumsOnly = false
                     if (SpotifyPlaylists.isPlaylistLink(text)) {
                         importSpotifyPlaylist(text)
                         return
@@ -540,7 +562,10 @@ class MainActivity : ComponentActivity() {
                     importProgress = null
                     query = text
                     page = "Search"
-                    songSearch.submit(text)
+                    albums = null
+                    albumError = false
+                    if (albumsOnly) albumRetry++
+                    songSearch.submit(if (albumsOnly) "" else text)
                 }
 
                 fun findArtists(text: String) {
@@ -573,15 +598,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var releaseJob by remember { mutableStateOf<Job?>(null) }
                 fun openRelease(release: ArtistRelease) {
-                    val artist = selectedArtist?.artist ?: return
+                    val artistName = release.artistName.ifBlank { selectedArtist?.artist?.name.orEmpty() }
+                    releaseJob?.cancel()
+                    releaseOrigin = page
                     selectedRelease = release
                     releaseTracks = emptyList()
                     releaseError = null
                     releaseLoading = true
                     page = "Release"
-                    lifecycleScope.launch {
-                        runCatching { withContext(Dispatchers.IO) { source.loadReleaseTracks(release, artist.name) } }
+                    releaseJob = searchScope.launch {
+                        val result = runCatching { withContext(Dispatchers.IO) { source.loadReleaseTracks(release, artistName) } }
+                        if (!isActive) return@launch
+                        result
                             .onSuccess { tracks ->
                                 releaseTracks = tracks
                                 tracks.forEach { knownTracks[it.id] = it }
@@ -1257,9 +1287,16 @@ class MainActivity : ComponentActivity() {
                                 backupPlaylists,
                                 importPlaylists,
                                 )
-                                "Search" -> if (query.isBlank()) SearchHistoryPanel(searchHistory, ::search,
-                                    { value -> saveHistory(searchHistory.filterNot { it == value }) }, { saveHistory(emptyList()) })
-                                else SearchResults(query, visibleSearchResults, loading, searchError, current, isPlaying, likedIds, { track -> playSequence(track, visibleSearchResults) }, ::toggleLike, ::startRadio, ::choosePlaylist, ::openOnSpotify, ::findArtists, { search(query) }, loadingMessage = importProgress)
+                                "Search" -> Column(Modifier.fillMaxSize()) {
+                                    Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(!albumsOnly, { if (albumsOnly) { albumsOnly = false; search(query) } }, label = { Text("Songs") })
+                                        FilterChip(albumsOnly, { if (!albumsOnly) { albumsOnly = true; search(query) } }, label = { Text("Albums") })
+                                    }
+                                    if (query.isBlank()) SearchHistoryPanel(searchHistory, ::search,
+                                        { value -> saveHistory(searchHistory.filterNot { it == value }) }, { saveHistory(emptyList()) })
+                                    else if (albumsOnly) AlbumResults(albums, albumScroll, albumError, { search(query) }, ::openRelease)
+                                    else SearchResults(query, visibleSearchResults, loading, searchError, current, isPlaying, likedIds, { track -> playSequence(track, visibleSearchResults) }, ::toggleLike, ::startRadio, ::choosePlaylist, ::openOnSpotify, ::findArtists, { search(query) }, loadingMessage = importProgress)
+                                }
                                 "Artist Search" -> ArtistSearchResults(artistQuery, artistResults, artistLoading, artistError, { findArtists(artistQuery) }, ::openArtist)
                                 "Artist" -> ArtistDiscographyScreen(
                                     selectedArtist,
@@ -1269,9 +1306,10 @@ class MainActivity : ComponentActivity() {
                                     ::openRelease,
                                 )
                                 "Release" -> selectedRelease?.let { release ->
+                                    val artistName = release.artistName.ifBlank { selectedArtist?.artist?.name.orEmpty() }
                                     ReleaseTracksScreen(
                                         release,
-                                        selectedArtist?.artist?.name.orEmpty(),
+                                        artistName,
                                         releaseTracks,
                                         releaseLoading,
                                         releaseError,
@@ -1279,8 +1317,8 @@ class MainActivity : ComponentActivity() {
                                         { track -> playSequence(track, releaseTracks) },
                                         { chooseTracksForPlaylist(releaseTracks) },
                                         ::choosePlaylist,
-                                        { startVibeRadio("${selectedArtist?.artist?.name.orEmpty()} songs") },
-                                        { chooseDownloads(releaseTracks, "Download album", "${selectedArtist?.artist?.name.orEmpty()} · ${release.title}") },
+                                        { startVibeRadio("${artistName} songs") },
+                                        { chooseDownloads(releaseTracks, "Download album", "${artistName} · ${release.title}") },
                                     )
                                 }
                                 "Up next" -> UpNext(queueTracks, upcomingQueue, current, isPlaying, radioSeed, radioLoading, { index ->
@@ -2147,6 +2185,23 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
     }
 }
 
+@Composable private fun AlbumResults(
+    albums: List<ArtistRelease>?, scroll: androidx.compose.foundation.lazy.LazyListState,
+    failed: Boolean, retry: () -> Unit, open: (ArtistRelease) -> Unit,
+) {
+    when {
+        failed -> Column(Modifier.padding(24.dp)) {
+            Text("Albums couldn't load. Check your connection.", color = Muted)
+            TextButton(onClick = retry) { Text("Retry") }
+        }
+        albums == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { PipesLoading() }
+        albums.isEmpty() -> Text("No albums found. Try an album title or artist.", color = Muted, modifier = Modifier.padding(24.dp))
+        else -> LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(albums, key = { it.url }) { ArtistReleaseRow(it, open) }
+        }
+    }
+}
+
 @Composable private fun ArtistReleaseRow(release: ArtistRelease, onOpen: (ArtistRelease) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onOpen(release) }.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -2156,7 +2211,7 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(release.title, color = PipesPalette.SongTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val details = listOfNotNull(release.year?.toString(), release.kind, release.trackCount.takeIf { it > 0 }?.let { "$it tracks" })
+            val details = listOfNotNull(release.artistName.takeIf { it.isNotBlank() }, release.year?.toString(), release.kind, release.trackCount.takeIf { it > 0 }?.let { "$it tracks" })
             Text(details.joinToString(" · "), color = Muted, fontSize = 12.sp)
         }
         Text("›", color = Ink, fontSize = 26.sp)
@@ -2265,7 +2320,11 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
                 if (panel == 0) {
                     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val artworkSize = minOf(maxWidth * .7f, maxHeight, 280.dp).coerceAtLeast(0.dp)
-                        if (artworkSize > 0.dp) PlayerArtwork(track, Modifier.size(artworkSize))
+                        val pulse = rememberAudioLevels(playing && !showLyrics && android.animation.ValueAnimator.areAnimatorsEnabled(), artwork = true)
+                        if (artworkSize > 0.dp) PlayerArtwork(track, Modifier.size(artworkSize).graphicsLayer {
+                            scaleX = 1f + .03f * pulse.value[0]
+                            scaleY = scaleX
+                        })
                     }
                 } else if (pager.currentPage == 1 || pager.targetPage == 1) {
                     key(track.id) {

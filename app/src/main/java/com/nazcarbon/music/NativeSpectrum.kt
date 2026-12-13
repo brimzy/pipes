@@ -11,8 +11,8 @@ internal object NativeSpectrum {
         false
     }
 
-    fun calculate(left: FloatArray, right: FloatArray, cursor: Int, sampleRate: Int, bands: FloatArray): Boolean =
-        available && transform(left, right, cursor, sampleRate, bands)
+    fun calculate(left: FloatArray, right: FloatArray, cursor: Int, sampleRate: Int, bands: FloatArray, reset: Boolean): Boolean =
+        available && transform(left, right, cursor, sampleRate, bands, reset)
 
-    private external fun transform(left: FloatArray, right: FloatArray, cursor: Int, sampleRate: Int, output: FloatArray): Boolean
+    private external fun transform(left: FloatArray, right: FloatArray, cursor: Int, sampleRate: Int, output: FloatArray, reset: Boolean): Boolean
 }

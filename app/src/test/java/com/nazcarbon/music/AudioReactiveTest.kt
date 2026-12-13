@@ -13,6 +13,17 @@ class AudioReactiveTest {
         }
         return spectrum.snapshot()
     }
+    @Test fun `artwork responds more to bass without changing waveform size`() {
+        fun drive(hz: Double): Float {
+            val spectrum = MusicSpectrum(48000)
+            repeat(4096) { spectrum.accept((.3 * sin(2 * Math.PI * hz * it / 48000)).toFloat()) }
+            assertEquals(48, spectrum.snapshot().size)
+            return spectrum.audioFrame().last()
+        }
+        assertEquals(0f, drive(0.0), 0f)
+        assertTrue(drive(80.0) > drive(3000.0))
+    }
+
     @Test fun `silence stays silent and clears old spectrum`() {
         val spectrum = MusicSpectrum(48000)
         repeat(4096) { spectrum.accept(sin(it * .2).toFloat()) }

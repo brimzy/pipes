@@ -9,7 +9,31 @@ use std::sync::Arc;
 const SIZE: usize = 2048;
 const BAND_COUNT: usize = 48;
 
+#[derive(Default)]
+struct Rhythm {
+    previous: f32,
+    baseline: f32,
+    cooldown: f32,
+    pulse: f32,
+}
+
+impl Rhythm {
+    // A kick is a sharp rise above recent bass levels, not sustained loudness.
+    fn advance(&mut self, bass: f32, energy: f32, seconds: f32) -> f32 {
+        self.cooldown -= seconds;
+        self.pulse *= (-seconds / 0.12).exp();
+        if self.cooldown <= 0.0 && bass > self.baseline + 0.09 && bass - self.previous > 0.055 {
+            self.pulse = 1.0;
+            self.cooldown = 0.18;
+        }
+        self.previous = bass;
+        self.baseline += (bass - self.baseline) * (1.0 - (-seconds / 0.35).exp());
+        0.45 * self.pulse + 0.4 * bass * bass + 0.15 * energy
+    }
+}
+
 struct Spectrum {
+    rhythm: Rhythm,
     fft: Arc<dyn Fft<f64>>,
     scratch: Vec<Complex<f64>>,
     input: Vec<Complex<f64>>,
@@ -26,6 +50,7 @@ impl Spectrum {
     fn new() -> Self {
         let fft = FftPlanner::new().plan_fft_forward(SIZE);
         Self {
+            rhythm: Rhythm::default(),
             scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
             fft,
             input: vec![Complex::default(); SIZE],
@@ -55,6 +80,28 @@ impl Spectrum {
         for i in 1..self.power.len() {
             self.power[i] = (self.input[i].norm_sqr() + self.input[SIZE - i].norm_sqr()) * 0.5;
         }
+    }
+
+    fn artwork_drive(&mut self) -> f32 {
+        let rate = self.sample_rate as f32;
+        let last = (160.0 * SIZE as f32 / rate) as usize;
+        let mut bass = 0.0;
+        let mut total = 0.0;
+        for (i, &power) in self.power.iter().enumerate().skip(1) {
+            total += power;
+            if i <= last {
+                bass += power;
+            }
+        }
+        // Normalize stereo Hann-windowed power, then compress the dynamic range.
+        let level = |power: f64| {
+            (power * 8.0 / (3.0 * (SIZE * SIZE) as f64))
+                .sqrt()
+                .sqrt()
+                .min(1.0) as f32
+        };
+        self.rhythm
+            .advance(level(bass), level(total), (SIZE / 2) as f32 / rate)
     }
 
     fn update_bands(&mut self, sample_rate: i32) {
@@ -95,6 +142,7 @@ pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_transform(
     cursor: jint,
     sample_rate: jint,
     output: JFloatArray,
+    reset: jboolean,
 ) -> jboolean {
     if !(0..SIZE as jint).contains(&cursor) || sample_rate <= 0 {
         return JNI_FALSE;
@@ -105,7 +153,12 @@ pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_transform(
         env.get_float_array_region(right, 0, &mut analyzer.right)?;
         analyzer.transform(cursor as usize);
         analyzer.update_bands(sample_rate);
-        env.set_float_array_region(output, 0, &analyzer.bands)
+        if reset != JNI_FALSE {
+            analyzer.rhythm = Rhythm::default();
+        }
+        let drive = analyzer.artwork_drive();
+        env.set_float_array_region(&output, 0, &analyzer.bands)?;
+        env.set_float_array_region(output, BAND_COUNT as jint, &[drive])
     });
     if result.is_ok() {
         JNI_TRUE
@@ -117,6 +170,21 @@ pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_transform(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kicks_decay_and_rearm_after_silence() {
+        let mut rhythm = Rhythm::default();
+        assert_eq!(rhythm.advance(0.0, 0.0, 0.02), 0.0);
+        let kick = rhythm.advance(0.7, 0.7, 0.02);
+        for _ in 0..25 {
+            rhythm.advance(0.7, 0.7, 0.02);
+        }
+        assert!(rhythm.advance(0.7, 0.7, 0.02) < kick - 0.4);
+        for _ in 0..30 {
+            rhythm.advance(0.0, 0.0, 0.02);
+        }
+        assert_eq!(rhythm.advance(0.7, 0.7, 0.02), kick);
+    }
 
     #[test]
     fn separates_stereo_frequencies_in_a_wrapped_window() {

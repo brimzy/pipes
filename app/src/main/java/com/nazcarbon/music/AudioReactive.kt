@@ -12,9 +12,9 @@ import kotlin.math.pow
 import androidx.lifecycle.repeatOnLifecycle
 
 internal object AudioLevels {
-    @Volatile var frame = FloatArray(48)
+    @Volatile var frame = FloatArray(49)
     @Volatile var updatedAt = 0L
-    fun clear() { frame = FloatArray(48); updatedAt = 0L }
+    fun clear() { frame = FloatArray(49); updatedAt = 0L }
 }
 
 @UnstableApi
@@ -43,7 +43,7 @@ internal class ReactiveAudioProcessor : BaseAudioProcessor() {
             }
         }
         if (changed) {
-            AudioLevels.frame = analyzer.snapshot()
+            AudioLevels.frame = analyzer.audioFrame()
             AudioLevels.updatedAt = System.nanoTime()
         }
         replaceOutputBuffer(inputBuffer.remaining()).apply { put(inputBuffer); flip() }
@@ -56,11 +56,11 @@ internal class ReactiveAudioProcessor : BaseAudioProcessor() {
 }
 
 @Composable
-internal fun rememberAudioLevels(active: Boolean): State<FloatArray> {
-    val silence = remember { FloatArray(48) }
-    val levels = remember { mutableStateOf(silence) }
+internal fun rememberAudioLevels(active: Boolean, artwork: Boolean = false): State<FloatArray> {
+    val silence = remember(artwork) { FloatArray(if (artwork) 1 else 48) }
+    val levels = remember(artwork) { mutableStateOf(silence) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(active, lifecycle) {
+    LaunchedEffect(active, lifecycle, artwork) {
         if (!active) {
             levels.value = silence
             return@LaunchedEffect
@@ -78,8 +78,9 @@ internal fun rememberAudioLevels(active: Boolean): State<FloatArray> {
                 val current = levels.value
                 var changed = false
                 for (i in smoothed.indices) {
-                    val delta = target[i] - current[i]
-                    smoothed[i] = if (abs(delta) < .001f) target[i]
+                    val value = if (artwork) target.last() else target[i]
+                    val delta = value - current[i]
+                    smoothed[i] = if (abs(delta) < .001f) value
                         else current[i] + delta * if (delta > 0f) attack else decay
                     changed = changed || smoothed[i] != current[i]
                 }
