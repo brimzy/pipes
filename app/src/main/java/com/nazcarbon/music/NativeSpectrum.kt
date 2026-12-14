@@ -12,6 +12,9 @@ internal object NativeSpectrum {
     }
 
     external fun pcm(buffer: java.nio.ByteBuffer, length: Int, channels: Int, rate: Int, settings: FloatArray, output: FloatArray, reset: Boolean): Int
+    external fun fade(progress: Float): Float
+    external fun features(buffer: java.nio.ByteBuffer, length: Int, channels: Int, start: Long, rate: Int, output: java.nio.ByteBuffer)
+    external fun similarity(a: java.nio.ByteBuffer, b: java.nio.ByteBuffer): Float
     external fun peaks(buffer: java.nio.ByteBuffer, length: Int, channels: Int, start: Long, total: Long, output: FloatArray)
     external fun search(index: java.nio.ByteBuffer, query: String): IntArray?
 

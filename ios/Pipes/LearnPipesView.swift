@@ -133,8 +133,10 @@ struct SettingsView: View {
                         .accessibilityLabel("Pipes version \(PipesStyle.version)")
                         .accessibilityIdentifier("pipes-version")
                     Button(completed ? "Replay Learn Pipes" : "Learn Pipes", action: onLearn)
-                    Link("Check for iPhone updates", destination: URL(string: "https://github.com/brimzy/pipes/releases?q=ios-v5.1")!)
+                    Link("Check for iPhone updates", destination: URL(string: "https://github.com/brimzy/pipes/releases?q=ios-v5.2")!)
                 }
+                NavigationLink("Pipes Audio") { SoundView() }
+                if let title = library.similarRecording { Text("Possible audio match · \(title)") }
                 Section("Recommendations") {
                     Picker("Region", selection: $library.region) {
                         ForEach(["US", "PH", "GB", "JP", "KR", "IN", "BR", "DE", "CA", "AU"], id: \.self) { code in
@@ -152,7 +154,7 @@ struct SettingsView: View {
                     Text("Search, discovery and online playback contact YouTube/Google; Spotify song links contact Spotify. Direct downloads contact your chosen host; update links open GitHub. Those services receive your IP address and request details.")
                 }
                 Section("Platform differences") {
-                    Text("Spotify playlist imports, artist discographies, YouTube audio extraction, Instagram downloads, the live audio spectrum and the Kirby save animation remain Android-only. iPhone has waveform seeking, song radio, direct audio downloads and editable collections.")
+                    Text("Spotify playlist imports, artist discographies, YouTube audio extraction, Instagram downloads and the Kirby save animation remain Android-only. iPhone has waveform seeking, song radio, direct audio downloads and editable collections.")
                 }
             }.navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
         }

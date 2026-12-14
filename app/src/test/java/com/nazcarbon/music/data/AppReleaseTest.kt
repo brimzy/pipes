@@ -39,6 +39,13 @@ class AppReleaseTest {
         assertEquals(update, AppRelease.decode(update.encode()))
         assertNull(AppRelease.decode(update.copy(versionCode = 50035).encode()))
     }
+    @Test fun `five two starts at patch zero and accepts later patches`() {
+        val update = AppRelease.parse(release("v5.2.0"))!!
+        assertEquals(50200L, update.versionCode)
+        assertEquals(update, AppRelease.decode(update.encode()))
+        assertEquals(50201L, AppRelease.parse(release("v5.2.1"))!!.versionCode)
+        assertNull(AppRelease.parse(release("v5.1.0")))
+    }
     @Test fun `version five rejects Android version code overflow`() {
         val maximum = Int.MAX_VALUE.toLong() - 50000
         assertEquals(Int.MAX_VALUE.toLong(), AppRelease.parse(release(tag = "v5.0.$maximum"))!!.versionCode)

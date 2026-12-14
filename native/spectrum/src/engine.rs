@@ -90,7 +90,7 @@ impl Engine {
         }
         true
     }
-    fn process(&mut self, bytes: &mut [u8], channels: usize, rate: i32, p: [f32; 14]) -> bool {
+    fn configure(&mut self, rate: i32, p: [f32; 14]) {
         if self.settings != p || self.rate != rate {
             self.rate = rate;
             self.settings = p;
@@ -99,6 +99,36 @@ impl Engine {
                 f.tune(hz.min(rate as f32 * 0.47), p[i], rate as f32);
             }
         }
+    }
+    fn effects(&mut self, mut pair: [f32; 2], alpha: f32, pre: f32) -> [f32; 2] {
+        let p = self.settings;
+        let mid = (pair[0] + pair[1]) * 0.5;
+        let side = (pair[0] - pair[1]) * 0.5 * p[11];
+        pair = [mid + side, mid - side];
+        for (c, x) in pair.iter_mut().enumerate() {
+            for (i, f) in self.filters.iter_mut().enumerate() {
+                if p[i] != 0. {
+                    *x = f.filter(*x, c);
+                }
+            }
+        }
+        self.rms += alpha * ((pair[0] * pair[0] + pair[1] * pair[1]) * 0.5 - self.rms);
+        let target = if p[12] > 0. && self.rms > 0.00001 {
+            (0.12 / self.rms.sqrt()).clamp(0.35, 2.)
+        } else {
+            1.
+        };
+        self.gain += alpha * (target - self.gain);
+        for x in &mut pair {
+            *x *= pre * self.gain;
+            if x.abs() > 0.9 {
+                *x = x.signum() * (0.9 + 0.1 * ((x.abs() - 0.9) * 10.).tanh());
+            }
+        }
+        pair
+    }
+    fn process(&mut self, bytes: &mut [u8], channels: usize, rate: i32, p: [f32; 14]) -> bool {
+        self.configure(rate, p);
         let enabled = p[13] > 0. && channels <= 2;
         let mut changed = false;
         let alpha = 1. / (rate as f32 * 0.4);
@@ -115,28 +145,8 @@ impl Engine {
                 pair[1] / (channels / 2) as f32
             };
             if enabled {
-                let mid = (pair[0] + pair[1]) * 0.5;
-                let side = (pair[0] - pair[1]) * 0.5 * p[11];
-                pair = [mid + side, mid - side];
-                for (c, x) in pair.iter_mut().enumerate() {
-                    for (i, f) in self.filters.iter_mut().enumerate() {
-                        if p[i] != 0. {
-                            *x = f.filter(*x, c);
-                        }
-                    }
-                }
-                self.rms += alpha * ((pair[0] * pair[0] + pair[1] * pair[1]) * 0.5 - self.rms);
-                let target = if p[12] > 0. && self.rms > 0.00001 {
-                    (0.12 / self.rms.sqrt()).clamp(0.35, 2.)
-                } else {
-                    1.
-                };
-                self.gain += alpha * (target - self.gain);
-                for (x, b) in pair.iter_mut().zip(frame.chunks_exact_mut(2)) {
-                    *x *= pre * self.gain;
-                    if x.abs() > 0.9 {
-                        *x = x.signum() * (0.9 + 0.1 * ((x.abs() - 0.9) * 10.).tanh());
-                    }
+                pair = self.effects(pair, alpha, pre);
+                for (x, b) in pair.iter().zip(frame.chunks_exact_mut(2)) {
                     b.copy_from_slice(&((*x * 32768.).round() as i16).to_le_bytes());
                 }
                 if channels == 1 {
@@ -317,5 +327,189 @@ mod tests {
         e.process(&mut pcm, 1, 48000, p);
         assert!(e.gain < 0.6);
         assert!(e.envelope.iter().all(|x| x.is_finite()));
+    }
+}
+
+// Each Apple audio tap owns an independent engine, including during overlaps.
+#[no_mangle]
+pub extern "C" fn pipes_create() -> *mut std::ffi::c_void {
+    Box::into_raw(Box::new(Engine::new())).cast()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pipes_destroy(ptr: *mut std::ffi::c_void) {
+    if !ptr.is_null() {
+        drop(Box::from_raw(ptr.cast::<Engine>()));
+    }
+}
+
+// Core Audio supplies either planar Float32 or a single interleaved buffer.
+// All channel pointers and the settings snapshot are valid during this callback.
+#[no_mangle]
+pub unsafe extern "C" fn pipes_render(
+    ptr: *mut std::ffi::c_void,
+    left: *mut f32,
+    right: *mut f32,
+    stride: usize,
+    frames: usize,
+    rate: i32,
+    controls: *const f32,
+    levels: *mut f32,
+) -> bool {
+    if ptr.is_null()
+        || left.is_null()
+        || !(1..=2).contains(&stride)
+        || rate < 8000
+        || controls.is_null()
+        || levels.is_null()
+    {
+        return false;
+    }
+    let e = &mut *ptr.cast::<Engine>();
+    let p = *(controls.cast::<[f32; 14]>());
+    e.configure(rate, p);
+    let alpha = 1. / (rate as f32 * 0.4);
+    let pre = 10f32.powf(p[10] / 20.);
+    let mut changed = false;
+    for i in 0..frames {
+        let j = i * stride;
+        let l = *left.add(j);
+        let r = if right.is_null() { l } else { *right.add(j) };
+        let mut pair = [l, r];
+        if p[13] > 0. {
+            pair = e.effects(pair, alpha, pre);
+            *left.add(j) = pair[0];
+            if !right.is_null() {
+                *right.add(j) = pair[1];
+            }
+        }
+        changed |= e.analyze(pair[0], pair[1]);
+    }
+    if changed {
+        std::ptr::copy_nonoverlapping(e.envelope.as_ptr(), levels, 49);
+    }
+    changed
+}
+
+#[test]
+fn apple_float_bypass_and_width() {
+    let mut samples = [0.5f32; SIZE * 2];
+    for x in samples.chunks_mut(2) {
+        x[1] = -0.5;
+    }
+    let original = samples;
+    let engine = pipes_create();
+    let mut p = [0.; 14];
+    let mut levels = [0.; 49];
+    unsafe {
+        let l = samples.as_mut_ptr();
+        assert!(pipes_render(
+            engine,
+            l,
+            l.add(1),
+            2,
+            SIZE,
+            48000,
+            p.as_ptr(),
+            levels.as_mut_ptr()
+        ));
+        assert_eq!(samples, original);
+        p[13] = 1.;
+        pipes_render(
+            engine,
+            l,
+            l.add(1),
+            2,
+            SIZE,
+            48000,
+            p.as_ptr(),
+            levels.as_mut_ptr(),
+        );
+        assert!(samples.iter().all(|x| *x == 0.));
+        pipes_destroy(engine);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_features(
+    env: JNIEnv,
+    _: JObject,
+    pcm: JByteBuffer,
+    len: jint,
+    ch: jint,
+    start: i64,
+    rate: jint,
+    features: JByteBuffer,
+) {
+    let Ok(ptr) = env.get_direct_buffer_address(&pcm) else {
+        return;
+    };
+    let Ok(out) = env.get_direct_buffer_address(&features) else {
+        return;
+    };
+    if len <= 0
+        || ch <= 0
+        || rate < 8000
+        || start < 0
+        || env.get_direct_buffer_capacity(&pcm).unwrap_or(0) < len as usize
+        || env.get_direct_buffer_capacity(&features).unwrap_or(0) < crate::peaks::FEATURES * 4
+        || ptr.align_offset(2) != 0
+        || out.align_offset(4) != 0
+    {
+        return;
+    }
+    unsafe {
+        crate::peaks::pipes_features(
+            ptr.cast(),
+            len as usize / 2,
+            ch as usize,
+            start as u64,
+            rate as u32,
+            out.cast(),
+        )
+    }
+}
+#[no_mangle]
+pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_similarity(
+    env: JNIEnv,
+    _: JObject,
+    a: JByteBuffer,
+    b: JByteBuffer,
+) -> f32 {
+    let mut ptrs = [std::ptr::null(); 2];
+    for (i, buf) in [&a, &b].iter().enumerate() {
+        let Ok(ptr) = env.get_direct_buffer_address(buf) else {
+            return 0.;
+        };
+        if env.get_direct_buffer_capacity(buf).unwrap_or(0) < crate::peaks::FEATURES * 4
+            || ptr.align_offset(4) != 0
+        {
+            return 0.;
+        }
+        ptrs[i] = ptr.cast::<f32>();
+    }
+    unsafe { crate::peaks::pipes_similarity(ptrs[0], ptrs[1]) }
+}
+
+// Equal-power gains for uncorrelated recordings. Use mirrored progress for fade-out.
+#[no_mangle]
+pub extern "C" fn pipes_fade(progress: f32) -> f32 {
+    (progress.clamp(0., 1.) * std::f32::consts::FRAC_PI_2).sin()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nazcarbon_music_NativeSpectrum_fade(
+    _: JNIEnv,
+    _: JObject,
+    progress: f32,
+) -> f32 {
+    pipes_fade(progress)
+}
+
+#[test]
+fn constant_power_through_overlap() {
+    for i in 0..=100 {
+        let t = i as f32 / 100.;
+        assert!((pipes_fade(t).powi(2) + pipes_fade(1. - t).powi(2) - 1.).abs() < 0.00001);
     }
 }

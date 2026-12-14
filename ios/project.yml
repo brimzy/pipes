@@ -7,7 +7,7 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
-    MARKETING_VERSION: '5.1.83'
+    MARKETING_VERSION: '5.2.0'
     CURRENT_PROJECT_VERSION: '1'
 targets:
   Pipes:
@@ -20,7 +20,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nazcarbon.music.ios
         LIBRARY_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/build/rust/$(PLATFORM_NAME)"
-        OTHER_LDFLAGS: "$(inherited) -lpeaks"
+        OTHER_LDFLAGS: "$(inherited) -lpeaks -framework MediaToolbox"
         SWIFT_OBJC_BRIDGING_HEADER: Pipes/Peaks.h
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Pipes/Info.plist

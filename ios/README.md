@@ -1,10 +1,10 @@
 # Pipes for iPhone & iPad
 
-Native SwiftUI adaptation of **Pipes 5.1.83** for **iOS 17+**. Home, Search, Explore and Library share the current app's charcoal surfaces, artwork atmosphere and cyan active controls.
+Native SwiftUI adaptation of **Pipes 5.2.0** for **iOS 17+**. Home, Search, Explore and Library share the current app's charcoal surfaces, artwork atmosphere and cyan active controls.
 
 ## Install
 
-Download **Pipes-iOS.ipa** from the newest `ios-v5.1.*` entry on the [release page](https://github.com/brimzy/pipes/releases?q=ios-v5.1).
+Download **Pipes-iOS.ipa** from the newest `ios-v5.2.*` entry on the [release page](https://github.com/brimzy/pipes/releases?q=ios-v5.2).
 
 The IPA is **unsigned**. Sign/install it with your Apple account using a compatible sideloading tool, or build and install with Xcode on a Mac. It cannot install directly from Safari. Your signing account/tool determines expiration and device limits. Use the same bundle identity and signing setup when updating to preserve your library. Signed ad hoc distribution requires a certificate and a provisioning profile containing the receiving device.
 
@@ -15,7 +15,7 @@ The IPA is **unsigned**. Sign/install it with your Apple account using a compati
 - Persistent likes and recent listening, full playlist queues, Play next, queue reordering/removal, shuffle in the displayed order, repeat, previous/next, and continuously refilling online autoplay/radio. Late results resume an ended queue while respecting pause and stop. Starting radio on the current song preserves its position.
 - Named playlists and custom albums: create, rename, change type, bulk-select songs, add all, remove entries or delete the collection. Duplicates are skipped. Collection copies are independent; deleting a collection leaves audio files intact.
 - Custom image and animated GIF covers (up to 20 MB / 16 megapixels), copied into app storage. Library, the collection and the Add to… picker share the cover. Reduce Motion displays a still image. Change or restore the cover without changing songs.
-- Full player, waveform preview with release-to-seek, a compact player, and mini-player title swipes (left: next; right: previous). Minimize continues; Stop clears the queue. The waveform is a seek control; the Android decoded audio spectrum is not ported.
+- Full player, waveform preview with release-to-seek, a compact player, and mini-player title swipes (left: next; right: previous). Minimize continues; Stop clears the queue. Local playback uses the shared Rust equalizer, spectrum, beat detection and cached waveform analysis.
 - Seven resumable Learn Pipes lessons, silent controls and Try… shortcuts. Offered once on upgrading, including from the 5.0 preview; resume or replay from Settings.
 - Files imports and direct HTTPS audio-file downloads into category playlists. Completed files appear in Offline audio. Imports play immediately; downloaded files can be played from Library. Keep Pipes open during downloads; failed transfers can be retried from the form.
 - Local audio background playback, seeking, lock-screen commands, interruption/headphone handling and local-only CarPlay.
@@ -28,7 +28,7 @@ Online playback uses the **visible YouTube embedded player**. Keep Pipes open. T
 
 Supported local codecs depend on iOS AVFoundation. Local files retain their original format; a download does not become lossless. Direct audio links must use HTTPS, a public hostname without embedded credentials or a custom port, and a supported audio-file extension. This input validation is not a network firewall; use hosts you trust. No analytics or crash-reporting SDK is included. App files are not encrypted by Pipes and may be included in iOS backups. Online providers and chosen download hosts receive your network requests.
 
-Spotify playlist import, artist discographies, YouTube audio extraction, Instagram downloads, Android's automatic APK updater, the audio spectrum and Kirby save animation remain Android-only. Spotify song links supply metadata for YouTube Music matching; they do not play or download Spotify streams. iPhone updates are linked from Settings and require installation through your signing setup.
+Spotify playlist import, artist discographies, YouTube audio extraction, Instagram downloads, Android's automatic APK updater and Kirby save animation remain Android-only. Spotify song links supply metadata for YouTube Music matching; they do not play or download Spotify streams. iPhone updates are linked from Settings and require installation through your signing setup.
 
 ## Build and test on a Mac
 

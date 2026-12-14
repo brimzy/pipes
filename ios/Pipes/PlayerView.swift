@@ -93,6 +93,8 @@ struct MiniPlayer: View {
 }
 
 struct PlayerView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var levels = [Float](repeating: 0, count: 49)
     @EnvironmentObject var library: MusicLibrary
     @Environment(\.addSongs) private var addSongs
     let onMinimize: () -> Void
@@ -121,12 +123,24 @@ struct PlayerView: View {
                             } else {
                                 CoverArt(url: track.artwork).aspectRatio(1, contentMode: .fit).frame(maxWidth: 360)
                                     .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+                                    .scaleEffect(1 + CGFloat(levels[48]) * 0.03)
+                                    .shadow(color: .white.opacity(Double(levels[48]) * 0.18), radius: 32)
+                                    .task(id: "\(track.id)-\(library.isPlaying)-\(reduceMotion)") {
+                                        levels = [Float](repeating: 0, count: 49)
+                                        guard library.isPlaying, !reduceMotion else { return }
+                                        while !Task.isCancelled {
+                                            var frame = [Float](repeating: 0, count: 49)
+                                            pipes_levels(&frame)
+                                            levels = frame
+                                            try? await Task.sleep(for: .milliseconds(33))
+                                        }
+                                    }
                             }
                             VStack(spacing: 8) {
                                 Text(track.title).font(.title.bold()).multilineTextAlignment(.center)
                                 Text(track.artist).foregroundStyle(.secondary)
                             }
-                            WaveformSeek(position: library.position, duration: library.duration, peaks: library.peaks, onSeek: library.seek)
+                            WaveformSeek(position: library.position, duration: library.duration, peaks: library.peaks, levels: track.videoID == nil ? levels : [], onSeek: library.seek)
                             HStack(spacing: 24) {
                                 Button { library.shuffle.toggle() } label: {
                                     Image(systemName: "shuffle").foregroundStyle(library.shuffle ? PipesStyle.accent : .secondary)
@@ -168,6 +182,7 @@ struct WaveformSeek: View {
     let position: Double
     let duration: Double
     var peaks: [Float] = []
+    var levels: [Float] = []
     let onSeek: (Double) -> Void
     @State private var preview: Double?
     private var progress: Double { min(1, max(0, (preview ?? position) / max(duration, 1))) }
@@ -180,7 +195,9 @@ struct WaveformSeek: View {
                     let x = Double(index) / Double(count - 1)
                     let envelope = pow(sin(x * .pi), 0.7)
                     let shape = 0.22 + 0.78 * abs(sin(Double(index) * 1.7) * cos(Double(index) * 0.31))
-                    let height = 5 + (size.height - 10) * (peaks.count == count ? Double(peaks[index]) : envelope * shape)
+                    let base = peaks.count == count ? Double(peaks[index]) : envelope * shape
+                    let lift = levels.count == 49 && preview == nil ? Double(levels[index * 48 / count]) * 0.28 : 0
+                    let height = 5 + (size.height - 10) * min(1, base + lift)
                     let rect = CGRect(x: Double(index) * spacing, y: (size.height - height) / 2, width: max(2, spacing - 2), height: height)
                     context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(x <= progress ? .white : .white.opacity(0.20)))
                 }

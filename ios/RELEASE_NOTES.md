@@ -1,5 +1,6 @@
-# Pipes for iPhone & iPad 5.1.83
+# Pipes for iPhone & iPad 5.2.0
 
+- Open Settings → Pipes Audio for local EQ, preamp, stereo width, volume leveling, soft peak protection and optional crossfade. Local songs get live frequency bars, responsive covers, cached waveforms and possible recording matches. Embedded videos use the YouTube player.
 - Local songs now show their decoded waveform in Now Playing using the same Rust peak analysis as Android.
 - Shuffle now follows the displayed upcoming queue. Starting shuffled playback includes the whole playlist, and toggling shuffle or using Play next preserves the remaining songs.
 - Online autoplay works after single songs and playlists, with up to 30 related songs per batch and automatic refills/retries. Late results can restart an exhausted queue without overriding pause, stop, or a new playback selection. Exhausted mixes can reuse older related songs.

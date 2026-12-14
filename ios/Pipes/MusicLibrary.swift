@@ -13,6 +13,7 @@ final class MusicLibrary: ObservableObject {
     @Published var collections: [MusicCollection] = [] { didSet { persist(collections, "collections") } }
     @Published var current: Track?
     @Published var peaks: [Float] = []
+    @Published var similarRecording: String?
     private var analysis: Task<Void, Never>?
     @Published var isPlaying = false
     @Published var position: Double = 0
@@ -52,7 +53,36 @@ final class MusicLibrary: ObservableObject {
         didSet { UserDefaults.standard.set(region, forKey: "region") }
     }
     lazy var embeddedPlayer = EmbeddedPlayer(library: self)
-    private let player = AVPlayer()
+    private var player = AVPlayer()
+    private var overlap: (id: String, player: AVPlayer)?
+    private var handoff: AVPlayer?
+    private func cancelOverlap() {
+        overlap?.player.pause()
+        overlap = nil
+        player.volume = 1
+    }
+    private func mixNext(remaining: Double) {
+        let window = defaults.double(forKey: "crossfade")
+        guard window > 0, isPlaying, player.rate > 0, repeatMode != .one,
+              duration > window * 2, remaining <= window + 1,
+              let next = LibraryRules.nextTrack(in: queue, shuffle: false, forcedID: forcedNextID),
+              let name = next.localFilename else { cancelOverlap(); return }
+        if overlap?.id != next.id {
+            cancelOverlap()
+            let item = AVPlayerItem(url: documents.appendingPathComponent(name))
+            pipes_attach(item)
+            let incoming = AVPlayer(playerItem: item)
+            incoming.volume = 0
+            overlap = (next.id, incoming)
+        }
+        guard let incoming = overlap?.player, remaining <= window,
+              incoming.currentItem?.status == .readyToPlay,
+              (incoming.currentItem?.duration.seconds ?? 0) > 2 * window else { return }
+        if incoming.rate == 0 { incoming.play() }
+        let amount = Float(max(0, min(window - remaining, incoming.currentTime().seconds)) / window)
+        incoming.volume = pipes_fade(amount)
+        player.volume = pipes_fade(1 - amount)
+    }
     private var history: [Track] = []
     private var cycle: [Track] = []
     private var forcedNextID: String?
@@ -82,15 +112,8 @@ final class MusicLibrary: ObservableObject {
         guard configurePlayback else { return }
         do { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
         catch { self.error = error.localizedDescription }
-        clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
-            Task { @MainActor in
-                guard let self, self.current?.filename != nil else { return }
-                self.position = time.seconds.isFinite ? max(0, time.seconds) : 0
-                let length = self.player.currentItem?.duration.seconds ?? 0
-                self.duration = length.isFinite ? max(0, length) : 0
-                self.updateNowPlaying()
-            }
-        }
+        pipes_controls(SoundProfile.read("audio"))
+        observeClock()
         ended = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
             Task { @MainActor in
                 guard let self, let item = note.object as? AVPlayerItem, item === self.player.currentItem else { return }
@@ -169,6 +192,23 @@ final class MusicLibrary: ObservableObject {
             play(first, from: imported)
         }
     }
+    private func observeClock() {
+        clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { [weak self, weak player] time in
+            Task { @MainActor in
+                guard let self, player === self.player, self.current?.filename != nil else { return }
+                let now = time.seconds.isFinite ? max(0, time.seconds) : 0
+                if self.duration > 0 && self.duration - now <= 9 && self.player.rate > 0 {
+                    self.mixNext(remaining: self.duration - now)
+                }
+                guard abs(self.position - now) >= 0.24 || self.duration == 0 else { return }
+                self.position = now
+                let length = self.player.currentItem?.duration.seconds ?? 0
+                self.duration = length.isFinite ? max(0, length) : 0
+                self.updateNowPlaying()
+            }
+        }
+    }
+
     func play(_ track: Track, rememberHistory: Bool = true) {
         if rememberHistory, let current, current.id != track.id {
             history.append(current)
@@ -182,7 +222,7 @@ final class MusicLibrary: ObservableObject {
         status = nil
         current = track
         analysis?.cancel()
-        peaks = []
+        peaks = []; similarRecording = nil
         if track.localFilename == nil && track.videoID != nil { autoplayEnabled = true }
         position = 0; duration = 0
         defer { refillQueue() }
@@ -200,13 +240,25 @@ final class MusicLibrary: ObservableObject {
         }
         let url = documents.appendingPathComponent(filename)
         analysis = Task.detached(priority: .utility) { [weak self] in
-            guard let values = try? LocalPeaks.read(url) else { return }
+            guard let values = try? LocalPeaks.read(url, title: track.title) else { return }
             await MainActor.run { [weak self] in
                 guard !Task.isCancelled, self?.current?.localFilename == filename else { return }
-                self?.peaks = values
+                self?.peaks = values.peaks
+                self?.similarRecording = values.match
             }
         }
-        let item = AVPlayerItem(url: documents.appendingPathComponent(filename))
+        let item: AVPlayerItem
+        if let ready = handoff, let active = ready.currentItem {
+            if let clock { player.removeTimeObserver(clock) }
+            player = ready
+            player.volume = 1
+            handoff = nil
+            observeClock()
+            item = active
+        } else {
+            item = AVPlayerItem(url: url)
+            pipes_attach(item)
+        }
         status = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, item === self.player.currentItem else { return }
@@ -216,7 +268,7 @@ final class MusicLibrary: ObservableObject {
                 }
             }
         }
-        player.replaceCurrentItem(with: item)
+        if player.currentItem !== item { player.replaceCurrentItem(with: item) }
         resume()
     }
     func play(_ track: Track, from songs: [Track]) {
@@ -253,6 +305,7 @@ final class MusicLibrary: ObservableObject {
         refillQueue()
     }
     func pause(clearInterruption: Bool = true) {
+        cancelOverlap()
         if clearInterruption { resumeAfterInterruption = false }
         playbackRequested = false; waitingForQueue = false
         if playbackEnabled {
@@ -264,6 +317,7 @@ final class MusicLibrary: ObservableObject {
     }
     func stop() {
         pause(); resetQueueSession(); radioSeed = nil; autoplayEnabled = false
+        analysis?.cancel(); peaks = []; similarRecording = nil
         current = nil; queue = []; history = []; cycle = []; forcedNextID = nil; savedQueueOrder = []
         if playbackEnabled {
             player.replaceCurrentItem(with: nil); embeddedPlayer.clear()
@@ -308,6 +362,10 @@ final class MusicLibrary: ObservableObject {
         if next.localFilename == nil && !isForeground {
             isPlaying = false; waitingForQueue = playbackRequested; return
         }
+        if automatic, let active = overlap, active.id == next.id, active.player.rate > 0 {
+            handoff = active.player
+            overlap = nil
+        }
         queue.removeAll { $0.id == next.id }
         play(next)
     }
@@ -332,6 +390,7 @@ final class MusicLibrary: ObservableObject {
         if !foreground && current?.localFilename == nil { pause() }
     }
     func seek(_ seconds: Double) {
+        cancelOverlap()
         guard seconds.isFinite, duration > 0 else { return }
         let value = max(0, min(seconds, duration))
         position = value

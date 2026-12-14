@@ -10,9 +10,36 @@ import com.nazcarbon.music.data.AudioDownloads
 import com.nazcarbon.music.data.MusicTrack
 import kotlinx.coroutines.*
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 
 internal object Waveforms {
+    private const val FEATURE_BYTES = 1200 * 4
+    private const val RECORD_BYTES = 288 + 4 + FEATURE_BYTES
+    private fun features() = ByteBuffer.allocateDirect(FEATURE_BYTES).order(ByteOrder.nativeOrder())
+
+    private suspend fun compare(folder: File, file: File, data: ByteArray, title: String): String? {
+        val seconds = ByteBuffer.wrap(data, 288, 4).int
+        File(folder, file.name + ".title").writeText(title.take(256))
+        if (seconds < 20) return null
+        val reference = features().apply { put(data, 292, FEATURE_BYTES) }
+        val candidate = features()
+        for (other in folder.listFiles().orEmpty()) {
+            currentCoroutineContext().ensureActive()
+            if (other == file || other.length() != RECORD_BYTES.toLong()) continue
+            val bytes = runCatching { other.readBytes() }.getOrNull() ?: continue
+            if (bytes.size != RECORD_BYTES || kotlin.math.abs(ByteBuffer.wrap(bytes, 288, 4).int - seconds) > 2) continue
+            candidate.clear()
+            candidate.put(bytes, 292, FEATURE_BYTES)
+            if (NativeSpectrum.similarity(reference, candidate) > .86f) {
+                val label = File(folder, other.name + ".title")
+                if (label.exists()) return "Possible audio match · " + label.readText()
+            }
+        }
+        return null
+    }
+
     val bars = mutableStateOf<FloatArray?>(null)
     val duplicate = mutableStateOf<String?>(null)
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
@@ -27,7 +54,7 @@ internal object Waveforms {
             val key = MessageDigest.getInstance("SHA-256").digest("$source/$size".toByteArray()).hex()
             val folder = File(context.cacheDir, "waveforms").apply { mkdirs() }
             val file = File(folder, key)
-            val data = if (file.length() == 288L) file.readBytes() else {
+            val data = if (file.length() == RECORD_BYTES.toLong()) file.readBytes() else {
                 val peaks = decode(context, uri)
                 currentCoroutineContext().ensureActive()
                 file.writeBytes(peaks)
@@ -37,8 +64,10 @@ internal object Waveforms {
             val history = context.getSharedPreferences("pcm-hashes", Context.MODE_PRIVATE)
             val first = history.getString(hash, null)
             if (first == null) history.edit().putString(hash, "$key${track.title}").apply()
+            val possible = compare(folder, file, data, track.title)
+            val exact = first?.takeUnless { it.startsWith(key) }?.drop(64)
             FloatArray(256) { (data[it].toInt() and 255) / 255f } to
-                first?.takeUnless { it.startsWith(key) }?.drop(64)
+                (exact?.let { "Identical audio · $it" } ?: possible)
         }
         bars.value = result?.first
         duplicate.value = result?.second
@@ -62,6 +91,7 @@ internal object Waveforms {
             decoder.start()
             val info = MediaCodec.BufferInfo()
             val peaks = FloatArray(256)
+            val fingerprint = features()
             val digest = MessageDigest.getInstance("SHA-256")
             var inputDone = false
             var frames = 0L
@@ -92,6 +122,7 @@ internal object Waveforms {
                 if (info.size > 0) {
                     val pcm = requireNotNull(decoder.getOutputBuffer(output)).slice()
                     NativeSpectrum.peaks(pcm, info.size, channels, frames, duration * rate / 1_000_000, peaks)
+                    if (frames < rate * 60L) NativeSpectrum.features(pcm, info.size, channels, frames, rate, fingerprint)
                     digest.update(pcm)
                     frames += info.size / (channels * 2)
                 }
@@ -99,7 +130,9 @@ internal object Waveforms {
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
             require(frames > 0)
-            return ByteArray(256) { (peaks[it] * 255).toInt().toByte() } + digest.digest()
+            return ByteArray(256) { (peaks[it] * 255).toInt().toByte() } + digest.digest() +
+                ByteBuffer.allocate(4).putInt((frames / rate).toInt()).array() +
+                ByteArray(FEATURE_BYTES).also { fingerprint.get(it) }
         } finally {
             codec?.release()
             extractor.release()

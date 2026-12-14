@@ -38,11 +38,27 @@ object MusicRecommendations {
     private fun words(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
         .lowercase().replace(punctuation, " ").trim()
 
-    // Only tolerate a single substitution in long names with independent corroboration.
+    // Preserve letters in non-Latin scripts, including their meaningful combining marks.
+    private val latinAccents = Regex("(?<=[\\p{IsLatin}])\\p{M}+")
+    private fun folded(value: String) = java.text.Normalizer.normalize(
+        java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD).replace(latinAccents, ""),
+        java.text.Normalizer.Form.NFC,
+    )
+
     private fun closeName(a: String, b: String): Boolean {
-        if (a.length !in 7..128 || a.length != b.length) return false
-        val differences = a.indices.filter { a[it] != b[it] }
-        return differences.size == 1 && differences.single().let { a[it].isLetter() && b[it].isLetter() }
+        if (a.length !in 4..128 || b.length !in 4..128) return false
+        val x = folded(a)
+        val y = folded(b)
+        if (x == y) return true
+        if (minOf(x.length, y.length) < 7 || abs(x.length - y.length) > 1) return false
+        val short = if (x.length <= y.length) x else y
+        val long = if (x.length <= y.length) y else x
+        val i = short.commonPrefixWith(long).length
+        if (short.length < long.length) return long[i].isLetter() && long.removeRange(i, i + 1) == short
+        if (!short[i].isLetter() || !long[i].isLetter()) return false
+        return short.substring(i + 1) == long.substring(i + 1) ||
+            (i + 1 < short.length && short[i] == long[i + 1] && short[i + 1] == long[i] &&
+                short.substring(i + 2) == long.substring(i + 2))
     }
 
     internal fun fallbackScore(wanted: MusicTrack, candidate: MusicTrack): Double {

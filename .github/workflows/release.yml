@@ -56,7 +56,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle -PversionCodeOverride=$((50100 + ${{ github.run_number }})) :app:assembleRelease
+        run: gradle :app:assembleRelease
 
       - name: Verify signed APK alignment
         run: |
@@ -67,10 +67,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v5.1.${GITHUB_RUN_NUMBER}"
+          version=$(awk -F'"' '/versionName = / {print $2; exit}' app/build.gradle.kts)
+          [[ "$version" =~ ^5\.2\.[0-9]+$ ]]
+          tag="v$version"
           gh release create "$tag" \
             app/build/outputs/apk/release/app-release.apk \
             --target "$GITHUB_SHA" \
-            --title "Pipes Music 5.1 (build ${GITHUB_RUN_NUMBER})" \
-            --notes-file docs/releases/5.1.md \
+            --title "Pipes Music $version" \
+            --notes-file docs/releases/5.2.md \
             --latest

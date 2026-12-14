@@ -32,6 +32,8 @@ internal object Sound {
 @Composable
 internal fun SoundPanel(context: Context) {
     var p by remember { mutableStateOf(Sound.controls) }
+    var slot by remember { mutableIntStateOf(1) }
+    val preset = if (slot == 1) "custom" else "preset-$slot-"
     var fade by remember { mutableIntStateOf(Sound.fade) }
     fun applySound(values: FloatArray) {
         p = values
@@ -40,7 +42,7 @@ internal fun SoundPanel(context: Context) {
     }
     fun change(i: Int, value: Float) = applySound(p.copyOf().also { it[i] = value })
     Text("Pipes Audio", style = MaterialTheme.typography.titleMedium)
-    Waveforms.duplicate.value?.let { Text("Current audio matches $it in your listening history.") }
+    Waveforms.duplicate.value?.let { Text(it) }
     Text("Equalizer and peak protection for mono and stereo PCM. Switch off to bypass processing.")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Sound processing", Modifier.weight(1f))
@@ -50,8 +52,14 @@ internal fun SoundPanel(context: Context) {
         Row {
             TextButton({ applySound(Sound.flat().also { it[13] = 1f }) }) { Text("Flat") }
             TextButton({ applySound(p.copyOf().also { it[0] = 5f; it[1] = 4f; it[2] = 2f }) }) { Text("Bass +") }
-            TextButton({ Sound.save(context, "custom", p) }) { Text("Save") }
-            TextButton({ applySound(Sound.read(context, "custom").also { it[13] = 1f }) }) { Text("Recall") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ slot = slot % 3 + 1 }) { Text("Preset $slot ▾") }
+            TextButton({
+                Sound.save(context, preset, p)
+                android.widget.Toast.makeText(context, "Preset $slot saved", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Save") }
+            TextButton({ applySound(Sound.read(context, preset).also { it[13] = 1f }) }) { Text("Recall") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Auto volume", Modifier.weight(1f))

@@ -20,17 +20,19 @@ data class AppRelease(val tag: String, val versionCode: Long, val url: String, v
 
     companion object {
         private fun baseCode(tag: String) = when {
+            tag.startsWith("v5.2.") -> 50200L
             tag.startsWith("v5.1.") -> 50100L
             tag.startsWith("v5.") -> 50000L
             tag.startsWith("v4.") -> 40000L
             else -> 30000L
         }
-        private val tagPattern = Regex("(?:v[345]\\.0|v5\\.1)\\.(\\d+)")
+        private fun minimum(tag: String) = if (tag.startsWith("v5.2.")) 0L else 1L
+        private val tagPattern = Regex("(?:v[345]\\.0|v5\\.[12])\\.(\\d+)")
         fun parse(json: JSONObject): AppRelease? {
             if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null
             val tag = json.optString("tag_name")
             val build = tagPattern.matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull() ?: return null
-            if (build !in 1..(Int.MAX_VALUE.toLong() - baseCode(tag))) return null
+            if (build !in minimum(tag)..(Int.MAX_VALUE.toLong() - baseCode(tag))) return null
             val assets = json.optJSONArray("assets") ?: return null
             for (i in 0 until assets.length()) {
                 val asset = assets.optJSONObject(i) ?: continue
@@ -50,7 +52,7 @@ data class AppRelease(val tag: String, val versionCode: Long, val url: String, v
             val build = tagPattern.matchEntire(release.tag)?.groupValues?.get(1)?.toLongOrNull() ?: return null
             val uri = runCatching { URI(release.url) }.getOrNull() ?: return null
             return release.takeIf {
-                build in 1..(Int.MAX_VALUE.toLong() - baseCode(release.tag)) && it.versionCode == baseCode(it.tag) + build &&
+                build in minimum(release.tag)..(Int.MAX_VALUE.toLong() - baseCode(release.tag)) && it.versionCode == baseCode(it.tag) + build &&
                     uri.scheme == "https" && uri.host == "github.com" && uri.rawAuthority == "github.com" &&
                     uri.rawPath == "/brimzy/pipes/releases/download/${it.tag}/app-release.apk" &&
                     uri.rawQuery == null && uri.rawFragment == null && it.bytes in 1..200_000_000 &&

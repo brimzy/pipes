@@ -12,6 +12,7 @@ internal class Crossfade(
     private val create: () -> ExoPlayer
 ) : Player.Listener {
     private var incoming: ExoPlayer? = null
+    private fun gain(t: Float) = if (NativeSpectrum.available) NativeSpectrum.fade(t) else t
     private var original = 1f
     private var failed: MediaItem? = null
 
@@ -72,8 +73,8 @@ internal class Crossfade(
                         other.isCurrentMediaItemSeekable && other.duration > window * 2) {
                         if (!other.playWhenReady) other.play()
                         val fraction = minOf(window - left, other.currentPosition).toFloat() / window
-                        main.volume = original * (1f - fraction)
-                        other.volume = original * fraction
+                        main.volume = original * gain(1f - fraction)
+                        other.volume = original * gain(fraction)
                     }
                     delay(30)
                 }
