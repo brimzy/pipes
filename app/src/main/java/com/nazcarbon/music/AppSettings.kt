@@ -65,6 +65,8 @@ import com.nazcarbon.music.ui.theme.PipesPalette
                 })
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SoundPanel(activity)
+            HorizontalDivider()
             Text("Recommendations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Choose a region for new recommendations, or follow the current song automatically.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

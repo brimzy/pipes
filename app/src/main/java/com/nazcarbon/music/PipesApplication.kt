@@ -8,6 +8,10 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 
 class PipesApplication : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        Sound.load(this)
+    }
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory())

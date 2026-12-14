@@ -19,6 +19,8 @@ internal object AudioLevels {
 
 @UnstableApi
 internal class ReactiveAudioProcessor : BaseAudioProcessor() {
+    private var resetEngine = true
+    private val frame = FloatArray(49)
     private var spectrum: MusicSpectrum? = null
     private var channel = 0
     private var left = 0f
@@ -27,6 +29,19 @@ internal class ReactiveAudioProcessor : BaseAudioProcessor() {
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioFormat.NOT_SET
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
+        if (NativeSpectrum.available) {
+            val length = inputBuffer.remaining()
+            val output = replaceOutputBuffer(length)
+            output.put(inputBuffer).flip()
+            val result = NativeSpectrum.pcm(output, length, inputAudioFormat.channelCount, inputAudioFormat.sampleRate,
+                Sound.controls, frame, resetEngine)
+            resetEngine = result < 0
+            if (result == 1) {
+                AudioLevels.frame = frame.copyOf()
+                AudioLevels.updatedAt = System.nanoTime()
+            }
+            return
+        }
         val copy = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
         val analyzer = spectrum ?: MusicSpectrum(inputAudioFormat.sampleRate).also { spectrum = it }
@@ -49,6 +64,7 @@ internal class ReactiveAudioProcessor : BaseAudioProcessor() {
         replaceOutputBuffer(inputBuffer.remaining()).apply { put(inputBuffer); flip() }
     }
     override fun onFlush() {
+        resetEngine = true
         spectrum = null; channel = 0; left = 0f; right = 0f
         AudioLevels.clear()
     }

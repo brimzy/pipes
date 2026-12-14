@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Repeat
@@ -2321,6 +2322,11 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
                     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val artworkSize = minOf(maxWidth * .7f, maxHeight, 280.dp).coerceAtLeast(0.dp)
                         val pulse = rememberAudioLevels(playing && !showLyrics && android.animation.ValueAnimator.areAnimatorsEnabled(), artwork = true)
+                        if (artworkSize > 0.dp) Spacer(Modifier.matchParentSize().drawWithCache {
+                            val glow = Brush.radialGradient(listOf(PipesPalette.Text, Color.Transparent),
+                                radius = artworkSize.toPx() * .86f)
+                            onDrawBehind { drawRect(glow, alpha = .17f * pulse.value[0]) }
+                        })
                         if (artworkSize > 0.dp) PlayerArtwork(track, Modifier.size(artworkSize).graphicsLayer {
                             scaleX = 1f + .03f * pulse.value[0]
                             scaleY = scaleX

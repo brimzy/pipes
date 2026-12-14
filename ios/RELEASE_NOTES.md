@@ -1,5 +1,6 @@
-# Pipes for iPhone & iPad 5.1.60
+# Pipes for iPhone & iPad 5.1.83
 
+- Local songs now show their decoded waveform in Now Playing using the same Rust peak analysis as Android.
 - Shuffle now follows the displayed upcoming queue. Starting shuffled playback includes the whole playlist, and toggling shuffle or using Play next preserves the remaining songs.
 - Online autoplay works after single songs and playlists, with up to 30 related songs per batch and automatic refills/retries. Late results can restart an exhausted queue without overriding pause, stop, or a new playback selection. Exhausted mixes can reuse older related songs.
 - Home uses recent listening, likes, and saved playlists/albums as recommendation seeds. Listening history stays on your device; unplayed suggestions do not become taste signals.

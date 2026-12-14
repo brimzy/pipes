@@ -38,6 +38,13 @@ object MusicRecommendations {
     private fun words(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
         .lowercase().replace(punctuation, " ").trim()
 
+    // Only tolerate a single substitution in long names with independent corroboration.
+    private fun closeName(a: String, b: String): Boolean {
+        if (a.length !in 7..128 || a.length != b.length) return false
+        val differences = a.indices.filter { a[it] != b[it] }
+        return differences.size == 1 && differences.single().let { a[it].isLetter() && b[it].isLetter() }
+    }
+
     internal fun fallbackScore(wanted: MusicTrack, candidate: MusicTrack): Double {
         if (wanted.durationSeconds <= 0 || candidate.durationSeconds <= 0) return 0.0
         val source = "${wanted.title} ${wanted.artist}"
@@ -76,6 +83,9 @@ object MusicRecommendations {
         val sameShow = ensemble.isNotBlank() && raw.startsWith("$title from ${words(ensemble)} ")
         return when {
             artistChannel && artists.size == 1 && (localized == title || namedVersion) && abs(delta) <= 2 -> 0.79
+            artists.size == 1 && abs(delta) <= 1 &&
+                ((artistChannel && closeName(title, clean)) ||
+                    (title == clean && closeName(lead, uploader))) -> 0.63
             lyricVideo && artists.size == 1 && abs(delta) <= 8 -> 0.69 - abs(delta) * 0.01
             soloVideo && abs(delta) <= 5 -> 0.78
             creditedCast && abs(delta) <= 3 -> 0.76

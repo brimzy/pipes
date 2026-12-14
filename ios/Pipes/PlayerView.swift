@@ -126,7 +126,7 @@ struct PlayerView: View {
                                 Text(track.title).font(.title.bold()).multilineTextAlignment(.center)
                                 Text(track.artist).foregroundStyle(.secondary)
                             }
-                            WaveformSeek(position: library.position, duration: library.duration, onSeek: library.seek)
+                            WaveformSeek(position: library.position, duration: library.duration, peaks: library.peaks, onSeek: library.seek)
                             HStack(spacing: 24) {
                                 Button { library.shuffle.toggle() } label: {
                                     Image(systemName: "shuffle").foregroundStyle(library.shuffle ? PipesStyle.accent : .secondary)
@@ -167,6 +167,7 @@ struct PlayerView: View {
 struct WaveformSeek: View {
     let position: Double
     let duration: Double
+    var peaks: [Float] = []
     let onSeek: (Double) -> Void
     @State private var preview: Double?
     private var progress: Double { min(1, max(0, (preview ?? position) / max(duration, 1))) }
@@ -179,7 +180,7 @@ struct WaveformSeek: View {
                     let x = Double(index) / Double(count - 1)
                     let envelope = pow(sin(x * .pi), 0.7)
                     let shape = 0.22 + 0.78 * abs(sin(Double(index) * 1.7) * cos(Double(index) * 0.31))
-                    let height = 5 + (size.height - 10) * envelope * shape
+                    let height = 5 + (size.height - 10) * (peaks.count == count ? Double(peaks[index]) : envelope * shape)
                     let rect = CGRect(x: Double(index) * spacing, y: (size.height - height) / 2, width: max(2, spacing - 2), height: height)
                     context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(x <= progress ? .white : .white.opacity(0.20)))
                 }

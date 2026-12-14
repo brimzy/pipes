@@ -12,6 +12,8 @@ final class MusicLibrary: ObservableObject {
     @Published var queue: [Track] = [] { didSet { persist(queue, "queue") } }
     @Published var collections: [MusicCollection] = [] { didSet { persist(collections, "collections") } }
     @Published var current: Track?
+    @Published var peaks: [Float] = []
+    private var analysis: Task<Void, Never>?
     @Published var isPlaying = false
     @Published var position: Double = 0
     @Published var duration: Double = 0
@@ -179,6 +181,8 @@ final class MusicLibrary: ObservableObject {
         error = nil
         status = nil
         current = track
+        analysis?.cancel()
+        peaks = []
         if track.localFilename == nil && track.videoID != nil { autoplayEnabled = true }
         position = 0; duration = 0
         defer { refillQueue() }
@@ -193,6 +197,14 @@ final class MusicLibrary: ObservableObject {
         guard !carPlayable([track]).isEmpty else {
             error = "This file is no longer available. Import it again from Files."
             return
+        }
+        let url = documents.appendingPathComponent(filename)
+        analysis = Task.detached(priority: .utility) { [weak self] in
+            guard let values = try? LocalPeaks.read(url) else { return }
+            await MainActor.run { [weak self] in
+                guard !Task.isCancelled, self?.current?.localFilename == filename else { return }
+                self?.peaks = values
+            }
         }
         let item = AVPlayerItem(url: documents.appendingPathComponent(filename))
         status = item.observe(\.status, options: [.new]) { [weak self] item, _ in

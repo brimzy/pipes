@@ -57,7 +57,8 @@ internal fun CarbonSeekBar(value: Float, maximum: Float, enabled: Boolean, onCha
                 val bars = List(if (compact) 0 else count) { i ->
                     val x = (i + .5f) * size.width / count
                     val envelope = .25f + .75f * sin(i * .13f).let { it * it }
-                    val height = 4.dp.toPx() + 26.dp.toPx() * envelope * (.35f + .65f * sin(i * 1.71f).let { it * it })
+                    val peaks = Waveforms.bars.value
+                    val height = if (peaks != null) 4.dp.toPx() + 32.dp.toPx() * peaks[i * peaks.size / count] else 4.dp.toPx() + 26.dp.toPx() * envelope * (.35f + .65f * sin(i * 1.71f).let { it * it })
                     Offset(x, (size.height - height) / 2) to Offset(x, (size.height + height) / 2)
                 }
                 val width = 1.3.dp.toPx()

@@ -1,9 +1,11 @@
+mod engine;
+mod peaks;
 use jni::objects::{JFloatArray, JObject};
 use jni::sys::{jboolean, jint, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use std::cell::RefCell;
-use std::f64::consts::TAU;
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 const SIZE: usize = 2048;
@@ -12,6 +14,7 @@ const BAND_COUNT: usize = 48;
 #[derive(Default)]
 struct Rhythm {
     previous: f32,
+    novelty: f32,
     baseline: f32,
     cooldown: f32,
     pulse: f32,
@@ -22,7 +25,11 @@ impl Rhythm {
     fn advance(&mut self, bass: f32, energy: f32, seconds: f32) -> f32 {
         self.cooldown -= seconds;
         self.pulse *= (-seconds / 0.12).exp();
-        if self.cooldown <= 0.0 && bass > self.baseline + 0.09 && bass - self.previous > 0.055 {
+        let rise = (bass - self.previous).max(0.);
+        // Track recent onsets so quiet kicks remain visible and busy bass does not retrigger constantly.
+        let threshold = (self.novelty * 2.4).clamp(0.028, 0.14);
+        self.novelty += (rise - self.novelty) * (1. - (-seconds / 0.6).exp());
+        if self.cooldown <= 0.0 && bass > self.baseline + threshold && rise > threshold {
             self.pulse = 1.0;
             self.cooldown = 0.18;
         }
@@ -34,13 +41,13 @@ impl Rhythm {
 
 struct Spectrum {
     rhythm: Rhythm,
-    fft: Arc<dyn Fft<f64>>,
-    scratch: Vec<Complex<f64>>,
-    input: Vec<Complex<f64>>,
-    window: Vec<f64>,
+    fft: Arc<dyn Fft<f32>>,
+    scratch: Vec<Complex<f32>>,
+    input: Vec<Complex<f32>>,
+    window: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
-    power: Vec<f64>,
+    power: Vec<f32>,
     sample_rate: i32,
     band_bins: [(usize, usize); BAND_COUNT],
     bands: [f32; BAND_COUNT],
@@ -55,7 +62,7 @@ impl Spectrum {
             fft,
             input: vec![Complex::default(); SIZE],
             window: (0..SIZE)
-                .map(|i| 0.5 - 0.5 * (TAU * i as f64 / (SIZE - 1) as f64).cos())
+                .map(|i| 0.5 - 0.5 * (TAU * i as f32 / (SIZE - 1) as f32).cos())
                 .collect(),
             left: vec![0.0; SIZE],
             right: vec![0.0; SIZE],
@@ -70,7 +77,7 @@ impl Spectrum {
         // Pack two real channels into one complex FFT.
         for (i, bin) in self.input.iter_mut().enumerate() {
             let index = (cursor + i) % SIZE;
-            *bin = Complex::new(f64::from(self.left[index]), f64::from(self.right[index]))
+            *bin = Complex::new(f32::from(self.left[index]), f32::from(self.right[index]))
                 * self.window[i];
         }
         self.fft
@@ -94,8 +101,8 @@ impl Spectrum {
             }
         }
         // Normalize stereo Hann-windowed power, then compress the dynamic range.
-        let level = |power: f64| {
-            (power * 8.0 / (3.0 * (SIZE * SIZE) as f64))
+        let level = |power: f32| {
+            (power * 8.0 / (3.0 * (SIZE * SIZE) as f32))
                 .sqrt()
                 .sqrt()
                 .min(1.0) as f32
@@ -107,11 +114,11 @@ impl Spectrum {
     fn update_bands(&mut self, sample_rate: i32) {
         if self.sample_rate != sample_rate {
             self.sample_rate = sample_rate;
-            let rate = f64::from(sample_rate);
-            let low = 40.0_f64.max(rate / SIZE as f64);
-            let high = 16000.0_f64.min(rate / 2.0);
+            let rate = sample_rate as f32;
+            let low = 40.0_f32.max(rate / SIZE as f32);
+            let high = 16000.0_f32.min(rate / 2.0);
             let edge = |band| {
-                low * (high / low).powf(band as f64 / BAND_COUNT as f64) * SIZE as f64 / rate
+                low * (high / low).powf(band as f32 / BAND_COUNT as f32) * SIZE as f32 / rate
             };
             let last_bin = self.power.len() - 1;
             for (band, (first, last)) in self.band_bins.iter_mut().enumerate() {
@@ -121,8 +128,8 @@ impl Spectrum {
         }
 
         for (value, &(first, last)) in self.bands.iter_mut().zip(&self.band_bins) {
-            let peak = self.power[first..=last].iter().copied().fold(0.0, f64::max);
-            let magnitude = (peak / 2.0).sqrt() * 4.0 / SIZE as f64;
+            let peak = self.power[first..=last].iter().copied().fold(0.0, f32::max);
+            let magnitude = (peak / 2.0).sqrt() * 4.0 / SIZE as f32;
             let db = 20.0 * magnitude.max(1e-7).log10();
             *value = (((db + 66.0) / 60.0) as f32).clamp(0.0, 1.0);
         }
@@ -194,12 +201,12 @@ mod tests {
         let other_bin = 117;
         for i in 0..SIZE {
             let index = (cursor + i) % SIZE;
-            spectrum.left[index] = (TAU * bin as f64 * i as f64 / SIZE as f64).sin() as f32;
+            spectrum.left[index] = (TAU * bin as f32 * i as f32 / SIZE as f32).sin() as f32;
             spectrum.right[index] =
-                (0.5 * (TAU * other_bin as f64 * i as f64 / SIZE as f64).cos()) as f32;
+                (0.5 * (TAU * other_bin as f32 * i as f32 / SIZE as f32).cos()) as f32;
         }
         spectrum.transform(cursor);
-        let expected = (SIZE - 1) as f64 / 4.0;
+        let expected = (SIZE - 1) as f32 / 4.0;
         assert!((spectrum.power[bin].sqrt() - expected).abs() < 0.01);
         assert!((spectrum.power[other_bin].sqrt() - expected * 0.5).abs() < 0.01);
     }

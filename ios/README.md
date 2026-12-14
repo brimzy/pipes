@@ -1,6 +1,6 @@
 # Pipes for iPhone & iPad
 
-Native SwiftUI adaptation of **Pipes 5.1.60** for **iOS 17+**. Home, Search, Explore and Library share the current app's charcoal surfaces, artwork atmosphere and cyan active controls.
+Native SwiftUI adaptation of **Pipes 5.1.83** for **iOS 17+**. Home, Search, Explore and Library share the current app's charcoal surfaces, artwork atmosphere and cyan active controls.
 
 ## Install
 
@@ -32,10 +32,11 @@ Spotify playlist import, artist discographies, YouTube audio extraction, Instagr
 
 ## Build and test on a Mac
 
-Install Xcode with the iOS SDK and XcodeGen (`brew install xcodegen`).
+Install Xcode with the iOS SDK and Rust via rustup and XcodeGen (`brew install xcodegen`).
 
 ```sh
 cd ios
+bash build-waveform.sh
 xcodegen generate
 open Pipes.xcodeproj
 ```

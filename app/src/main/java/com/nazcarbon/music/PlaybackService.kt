@@ -51,6 +51,7 @@ import kotlinx.coroutines.withContext
 
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
+    private var waveJob: Job? = null
     private var mediaSession: MediaLibrarySession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var radioSource: NewPipeMusicSource? = null
@@ -105,8 +106,22 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        Crossfade(player) {
+            ExoPlayer.Builder(this, renderers)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+                .setAudioAttributes(player.audioAttributes, false)
+                .build()
+        }.start(serviceScope)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                waveJob?.cancel()
+                Waveforms.bars.value = null
+                Waveforms.duplicate.value = null
+                if (mediaItem != null) waveJob = serviceScope.launch {
+                    try { Waveforms.load(this@PlaybackService, trackFromItem(mediaItem)) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Keep the synthetic waveform for unsupported media. */ }
+                }
                 AudioLevels.clear()
                 updateQueueSession(player)
                 if (mediaItem != recoveryItem) {
