@@ -64,8 +64,15 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount requested, MTAud
 void pipes_attach(AVPlayerItem *item) {
     AVAssetTrack *track = [item.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
     if (!track) return;
-    MTAudioProcessingTapCallbacks callbacks = { kMTAudioProcessingTapCallbacksVersion_0, NULL,
-        initialize, finalizeTap, prepareTap, NULL, processTap };
+    // The SDK packs this structure on four-byte boundaries. Populate it at
+    // runtime so the arm64 linker never has to relocate unaligned pointers.
+    MTAudioProcessingTapCallbacks callbacks = {0};
+    volatile MTAudioProcessingTapCallbacks *fields = &callbacks;
+    fields->version = kMTAudioProcessingTapCallbacksVersion_0;
+    fields->init = initialize;
+    fields->finalize = finalizeTap;
+    fields->prepare = prepareTap;
+    fields->process = processTap;
     MTAudioProcessingTapRef tap = NULL;
     if (MTAudioProcessingTapCreate(NULL, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap) != noErr) return;
     AVMutableAudioMixInputParameters *input = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
