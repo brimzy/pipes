@@ -638,6 +638,8 @@ class MainActivity : ComponentActivity() {
                     val clean = PlaylistEdits.name(name, playlists, replacing = collection.name)
                     playlists = playlists.map { if (it.name == collection.name) it.copy(name = clean, isAlbum = album) else it }
                     PlaylistStore.save(prefs, playlists)
+                    val pins = prefs.getStringSet("pinned", emptySet()).orEmpty()
+                    if (collection.name in pins) prefs.edit().putStringSet("pinned", pins - collection.name + clean).apply()
                     selectedPlaylist = clean
                 }.exceptionOrNull()?.message
 
@@ -667,6 +669,7 @@ class MainActivity : ComponentActivity() {
                 fun removePlaylist(playlist: MusicPlaylist) {
                     playlists = playlists.filterNot { it.name == playlist.name }
                     PlaylistStore.save(prefs, playlists)
+                    prefs.edit().putStringSet("pinned", prefs.getStringSet("pinned", emptySet()).orEmpty() - playlist.name).apply()
                     discardUnusedArtwork(playlist.artworkUri)
                     selectedPlaylist = null
                     page = "Library"
@@ -766,6 +769,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val snackbar = remember { SnackbarHostState() }
+                var tools by remember { mutableStateOf(false) }
+                fun editNotice(label: String, undo: (() -> Boolean)?) {
+                    lifecycleScope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        if (snackbar.showSnackbar(label, if (undo == null) null else "Undo",
+                                duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed && undo?.invoke() != true)
+                            snackbar.showSnackbar("The queue has changed.")
+                    }
+                }
                 fun addToQueue(track: MusicTrack) {
                     if (mediaPlayer?.currentMediaItem == null) { play(track); return }
                     lifecycleScope.launch {
@@ -780,7 +793,7 @@ class MainActivity : ComponentActivity() {
                                 putString("session", session)
                             })
                             check(withContext(Dispatchers.IO) { result.get().resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS })
-                            notice = "Added to queue · ${track.title}"
+                            editNotice("Added to queue · ${track.title}", ListeningActions.undo)
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { notice = "Couldn't add this song to the queue. Try again." }
                     }
@@ -808,7 +821,7 @@ class MainActivity : ComponentActivity() {
                                 putString("session", session)
                             })
                             val success = withContext(Dispatchers.IO) { result.get().resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS }
-                            notice = if (success) "Playing next · ${track.title}" else "Playback changed. Choose Play next again."
+                            if (success) editNotice("Playing next · ${track.title}", ListeningActions.undo) else notice = "Playback changed. Choose Play next again."
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { notice = "Couldn't play this song next. Try again." }
                     }
@@ -1076,7 +1089,10 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.CreateDocument(PlaylistFiles.MIME_TYPE),
                 ) { uri ->
                     if (uri != null) usePlaylistFile("Couldn't save the playlist backup.") {
-                        val snapshot = playlists
+                        val snapshot = if (likedTracks.isEmpty()) playlists else {
+                            val name = generateSequence("Liked songs") { "$it +" }.first { name -> playlists.none { it.name == name } }
+                            playlists + MusicPlaylist(name, likedTracks)
+                        }
                         withContext(Dispatchers.IO) { PlaylistDocuments.backup(this@MainActivity, uri, snapshot) }
                         notice = "Playlist backup saved"
                     }
@@ -1174,7 +1190,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val snackbar = remember { SnackbarHostState() }
+                fun removeQueued(index: Int) {
+                    val player = ListeningActions.player as? androidx.media3.exoplayer.ExoPlayer ?: return
+                    if (index !in 0 until (mediaPlayer?.mediaItemCount ?: 0) || index !in player.upcomingIndices() || player.getMediaItemAt(index).mediaId != mediaPlayer?.getMediaItemAt(index)?.mediaId) return
+                    val edit = QueueEdit(player)
+                    player.removeMediaItem(index)
+                    editNotice("Removed from queue", edit.finish())
+                }
+                if (tools) ListeningPanel(source, likedTracks + recentListening,
+                    { tools = false; play(it) }, ::chooseTracksForPlaylist, { tools = false })
                 LaunchedEffect(error, notice) {
                     (error ?: notice)?.let { snackbar.showSnackbar(it) }
                 }
@@ -1190,6 +1214,7 @@ class MainActivity : ComponentActivity() {
                         }
                 }
                 CompositionLocalProvider(
+                    LocalListening provides { tools = true },
                     LocalDownloadTrack provides ::chooseDownload,
                     LocalDownloadStates provides downloadStates,
                     LocalTrackSelection provides TrackSelection(selectedTracks) { track ->
@@ -1198,7 +1223,7 @@ class MainActivity : ComponentActivity() {
                     LocalPlayNext provides ::playNext, LocalAddToQueue provides ::addToQueue, LocalRemoveFromQueue provides { track ->
                     mediaPlayer?.let { player ->
                         val index = player.upcomingIndices().firstOrNull { player.getMediaItemAt(it).mediaId == track.id }
-                        if (index != null) { player.removeMediaItem(index); notice = "Removed from queue · ${track.title}" }
+                        if (index != null) { removeQueued(index) }
                         else notice = "This song is not in the upcoming queue"
                     }
                 }) {
@@ -1326,7 +1351,7 @@ class MainActivity : ComponentActivity() {
                                     mediaPlayer?.let { player ->
                                         if (index in 0 until player.mediaItemCount) { player.seekTo(index, 0L); player.play() }
                                     }
-                                }, ::startRadio, { index -> mediaPlayer?.let { if (index in it.upcomingIndices()) it.removeMediaItem(index) } }, ::toggleLike, ::choosePlaylist, likedIds)
+                                }, ::startRadio, { index -> mediaPlayer?.let { if (index in it.upcomingIndices()) removeQueued(index) } }, ::toggleLike, ::choosePlaylist, likedIds)
                                 "Playlist" -> {
                                     val playlist = playlists.firstOrNull { it.name == selectedPlaylist }
                                     if (playlist != null) PlaylistScreen(
@@ -1490,6 +1515,7 @@ class MainActivity : ComponentActivity() {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             PipesWordmark()
             Spacer(Modifier.weight(1f))
+            if (page == "Home") TextButton(LocalListening.current) { Text("My Pipes", color = PipesPalette.Cyan) }
             if (page == "Home") IconButton(onClick = { onSearch("") }) { Icon(Icons.Default.Search, "Search music", tint = PipesPalette.Cyan) }
             IconButton(onClick = { keyboard?.hide(); onSettings() }) { Icon(Icons.Default.Settings, "App settings", tint = Muted) }
             IconButton(onClick = onOpenAudio) { Icon(Icons.Default.FolderOpen, "Open local audio, including lossless FLAC and WAV", tint = Muted) }
@@ -1613,12 +1639,14 @@ class MainActivity : ComponentActivity() {
 ) {
     val sort = rememberCollectionSort("library")
     val sortedTracks = remember(tracks, sort.value) { sort.value.tracks(tracks) }
-    val sortedPlaylists = remember(playlists, sort.value) {
+    val pinPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("pipes", 0)
+    var pins by remember { mutableStateOf(pinPrefs.getStringSet("pinned", emptySet()).orEmpty().toSet()) }
+    val sortedPlaylists = remember(playlists, sort.value, pins) {
         when (sort.value) {
             CollectionSort.TITLE -> playlists.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
             CollectionSort.TITLE_DESC -> playlists.sortedByDescending { it.name.lowercase(java.util.Locale.ROOT) }
             else -> playlists
-        }
+        }.sortedByDescending { it.name in pins }
     }
     var playlistFilesMenu by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("All") }
@@ -1650,8 +1678,8 @@ class MainActivity : ComponentActivity() {
                             }
                             DropdownMenu(playlistFilesMenu, { playlistFilesMenu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Back up playlists") },
-                                    enabled = playlists.isNotEmpty(),
+                                    text = { Text("Back up playlists and likes") },
+                                    enabled = playlists.isNotEmpty() || tracks.isNotEmpty(),
                                     onClick = { playlistFilesMenu = false; onBackupPlaylists() },
                                 )
                                 DropdownMenuItem(
@@ -1729,7 +1757,10 @@ class MainActivity : ComponentActivity() {
                         Text(playlist.name, color = PipesPalette.SongTitle, fontWeight = FontWeight.Bold)
                         Text("${if (playlist.isAlbum) "Album" else "Playlist"} · ${playlist.tracks.size} songs", color = Muted, fontSize = 12.sp)
                     }
-                    Icon(Icons.Default.PlayArrow, null, tint = Ink)
+                    TextButton({
+                        pins = if (playlist.name in pins) pins - playlist.name else pins + playlist.name
+                        pinPrefs.edit().putStringSet("pinned", pins).apply()
+                    }) { Text(if (playlist.name in pins) "Unpin" else "Pin") }
                 }
             }
             item {
@@ -2292,7 +2323,22 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
 ) {
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
+    var immersive by remember { mutableStateOf(false) }
     val showLyrics = pager.currentPage == 1
+    if (immersive) {
+        androidx.compose.ui.window.Dialog({ immersive = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize()) {
+                PlayerBackdrop(track.thumbnailUrl, Modifier.matchParentSize())
+                Column(Modifier.systemBarsPadding().padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(track.title, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton({ immersive = false }) { Text("Done") }
+                    }
+                    key(track.id) { PlayerLyrics(track, duration, position, playing, readPosition, onSeek.takeIf { seekable }) }
+                }
+            }
+        }
+    }
     BackHandler(showLyrics) { scope.launch { pager.animateScrollToPage(0) } }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun feedback(action: () -> Unit) {
@@ -2307,8 +2353,10 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Now playing", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                if (showLyrics) TextButton({ immersive = true }, Modifier.weight(1f)) { Text("Full lyrics") }
+                else Text("Now playing", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(LocalListening.current) { Text("My Pipes", color = PipesPalette.Cyan) }
                 IconButton(onClick = { feedback(onClose) }) { Icon(Icons.Default.KeyboardArrowDown, "Minimize player", tint = Ink) }
                 IconButton(onClick = { feedback(onStop) }) { Icon(Icons.Default.Close, "Stop playback and close player", tint = Ink) }
             }

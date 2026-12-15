@@ -20,14 +20,15 @@ data class AppRelease(val tag: String, val versionCode: Long, val url: String, v
 
     companion object {
         private fun baseCode(tag: String) = when {
+            tag.startsWith("v5.4.") -> 50400L
             tag.startsWith("v5.2.") -> 50200L
             tag.startsWith("v5.1.") -> 50100L
             tag.startsWith("v5.") -> 50000L
             tag.startsWith("v4.") -> 40000L
             else -> 30000L
         }
-        private fun minimum(tag: String) = if (tag.startsWith("v5.2.")) 0L else 1L
-        private val tagPattern = Regex("(?:v[345]\\.0|v5\\.[12])\\.(\\d+)")
+        private fun minimum(tag: String) = if (tag.startsWith("v5.2.") || tag.startsWith("v5.4.")) 0L else 1L
+        private val tagPattern = Regex("(?:v[345]\\.0|v5\\.[124])\\.(\\d+)")
         fun parse(json: JSONObject): AppRelease? {
             if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null
             val tag = json.optString("tag_name")

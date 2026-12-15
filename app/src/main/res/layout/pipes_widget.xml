@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+ android:background="@drawable/widget_surface" android:paddingHorizontal="12dp">
+ <ImageView android:id="@+id/cover" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="@null"/>
+ <LinearLayout android:id="@+id/info" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="vertical">
+    <TextView android:id="@+id/song" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#ffffff" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#04d1f9" android:maxLines="1" android:ellipsize="end"/>
+ </LinearLayout>
+ <ImageView android:id="@+id/previous" android:layout_width="48dp" android:layout_height="48dp" android:scaleType="center" android:src="@android:drawable/ic_media_previous" android:contentDescription="@string/widget_previous"/>
+ <ImageView android:id="@+id/toggle" android:layout_width="48dp" android:layout_height="48dp" android:scaleType="center" android:src="@android:drawable/ic_media_play" android:contentDescription="@string/widget_play"/>
+ <ImageView android:id="@+id/next" android:layout_width="48dp" android:layout_height="48dp" android:scaleType="center" android:src="@android:drawable/ic_media_next" android:contentDescription="@string/widget_next"/>
+</LinearLayout>

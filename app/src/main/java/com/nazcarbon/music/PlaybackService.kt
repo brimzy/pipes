@@ -57,6 +57,7 @@ class PlaybackService : MediaLibraryService() {
     private var radioSource: NewPipeMusicSource? = null
     private var isRefillingQueue = false
     private lateinit var streamCache: PlaybackStreamCache
+    private var activeFlow: Pair<String, FlowSettings>? = null
     private var activeQueueSession: String? = null
     private var refillJob: Job? = null
     private var confirmationJob: Job? = null
@@ -106,14 +107,81 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        Crossfade(player) {
+        serviceScope.launch { SleepTimer.monitor(player) }
+        ListeningActions.player = player
+        val analyses = getSharedPreferences("analysis", 0)
+        fun analysis(id: String) = TrackAnalysis.decode(analyses.getString(id, null))
+        ListeningActions.inspect = {
+            player.audioFormat?.let { f ->
+                listOfNotNull(f.sampleMimeType, f.codecs, f.sampleRate.takeIf { it > 0 }?.let { "$it Hz" },
+                    f.channelCount.takeIf { it > 0 }?.let { "$it channels" },
+                    f.bitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" }).joinToString("  ·  ")
+            }.orEmpty() + player.currentMediaItem?.let { analysis(it.mediaId)?.label()?.let { label -> "\n$label" } }.orEmpty()
+        }
+        ListeningActions.snapshot = {
+            val order = player.playbackOrder()
+            val index = order.indexOf(player.currentMediaItemIndex)
+            if (index < 0) null else Bookmark(order.map { trackFromItem(player.getMediaItemAt(it)) },
+                index, player.currentPosition, player.shuffleModeEnabled, player.repeatMode)
+        }
+        ListeningActions.restore = { saved ->
+            val session = java.util.UUID.randomUUID().toString()
+            player.repeatMode = saved.repeat
+            player.shuffleModeEnabled = saved.shuffle
+            player.setMediaItems(saved.songs.map { queuedItem(it, session, false, false) }, saved.index, saved.position)
+            if (saved.shuffle) player.setShuffleOrder(DefaultShuffleOrder(IntArray(saved.songs.size) { it }, System.nanoTime()))
+            player.prepare()
+            player.play()
+        }
+        ListeningActions.flow = { songs, settings ->
+            val session = java.util.UUID.randomUUID().toString()
+            activeFlow = session to settings
+            val items = songs.map { queuedItem(it, session, true, true) }
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            player.shuffleModeEnabled = false
+            if (player.currentMediaItem == null || player.playbackState == Player.STATE_ENDED) {
+                player.setMediaItems(items)
+                player.prepare()
+                player.play()
+            } else {
+                refillJob?.cancel()
+                val index = player.currentMediaItemIndex
+                val item = player.currentMediaItem!!
+                val extras = Bundle(item.mediaMetadata.extras).apply {
+                    putString(AUTO_QUEUE_SESSION_KEY, session)
+                    putBoolean(AUTO_QUEUE_METADATA_KEY, false)
+                }
+                player.replaceMediaItem(index, item.buildUpon().setMediaMetadata(
+                    item.mediaMetadata.buildUpon().setExtras(extras).build()).build())
+                player.replaceMediaItems(index + 1, player.mediaItemCount, items)
+            }
+        }
+        Crossfade(player, ::analysis) {
             ExoPlayer.Builder(this, renderers)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
                 .setAudioAttributes(player.audioAttributes, false)
                 .build()
         }.start(serviceScope)
+        var counted = false
+        val journal = Journal(this)
+        fun countStart() {
+            val item = player.currentMediaItem ?: return
+            if (counted || !player.isPlaying) return
+            counted = true
+            val event = Listen(System.currentTimeMillis(), trackFromItem(item))
+            serviceScope.launch(Dispatchers.IO) {
+                try { journal.add(event) } catch (_: android.database.SQLException) { /* Playback can continue without history. */ }
+            }
+        }
         player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) || events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                    countStart()
+                    PipesWidget.refresh(this@PlaybackService)
+                }
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                counted = false
                 waveJob?.cancel()
                 Waveforms.bars.value = null
                 Waveforms.duplicate.value = null
@@ -243,6 +311,7 @@ class PlaybackService : MediaLibraryService() {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 if (customCommand.customAction == "pipes.play_next") {
+                    val edit = if (customCommand.customAction == "pipes.set_queue") null else QueueEdit(player)
                     val current = player.currentMediaItem
                         ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
                     val extras = current.mediaMetadata.extras
@@ -268,9 +337,11 @@ class PlaybackService : MediaLibraryService() {
                         else player.addMediaItem(next, queuedItem(track, sessionId,
                             extras.getBoolean(RADIO_METADATA_KEY), extras.getBoolean(AUTO_QUEUE_METADATA_KEY)))
                     }
+                    ListeningActions.undo = edit?.finish()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 if (customCommand.customAction == "pipes.set_queue" || customCommand.customAction == "pipes.add_queue") {
+                    val edit = if (customCommand.customAction == "pipes.set_queue") null else QueueEdit(player)
                     val sessionId = player.currentMediaItem?.mediaMetadata?.extras?.getString(AUTO_QUEUE_SESSION_KEY)
                     if (sessionId == null || args.getString("session") != sessionId)
                         return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
@@ -285,6 +356,7 @@ class PlaybackService : MediaLibraryService() {
                     player.replaceMediaItem(player.currentMediaItemIndex,
                         current.buildUpon().setMediaMetadata(current.mediaMetadata.buildUpon().setExtras(metadata).build()).build())
                     maybeExtendQueue(player)
+                    ListeningActions.undo = edit?.finish()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 if (customCommand.customAction != "pipes.start_radio") return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
@@ -308,6 +380,8 @@ class PlaybackService : MediaLibraryService() {
     private fun updateQueueSession(player: Player) {
         val session = player.currentMediaItem?.mediaMetadata?.extras?.getString(AUTO_QUEUE_SESSION_KEY)
         if (session == activeQueueSession) return
+        if (activeFlow?.first != session) activeFlow = null
+        ListeningActions.undo = null
         activeQueueSession = session
         refillJob?.cancel()
         isRefillingQueue = false
@@ -404,7 +478,7 @@ class PlaybackService : MediaLibraryService() {
         val oldCount = player.mediaItemCount
         val order = player.playbackOrder()
         val ended = player.playbackState == Player.STATE_ENDED
-        player.addMediaItems(tracks.map { queuedItem(it, session, radio, canAutoplay(it)) })
+        player.addMediaItems(tracks.map { queuedItem(it, session, radio, canAutoplay(it) || activeFlow?.first == session) })
         if (player.shuffleModeEnabled) {
             // DefaultShuffleOrder may insert new items behind the playhead. Keep them reachable.
             player.setShuffleOrder(DefaultShuffleOrder(
@@ -440,6 +514,24 @@ class PlaybackService : MediaLibraryService() {
                 // Try the latest song and a different recent seed if a source radio is exhausted.
                 val seeds = (listOf(seed) + history.asReversed()).distinctBy { it.pageUrl }
                     .filter { canAutoplay(it) }.take(3)
+                val flow = activeFlow?.takeIf { it.first == queueSession }?.second
+                if (flow != null) {
+                    val blocked = history.takeLast(24).mapTo(hashSetOf()) { it.id }
+                    val familiar = flow.familiar.filterNot { it.id in blocked }.shuffled()
+                    val discoveries = if (flow.discovery == 0f && familiar.isNotEmpty()) emptyList() else try {
+                        withContext(Dispatchers.IO) {
+                            source.searchSongs("${flow.mood} ${seed.artist} music").filterNot { it.id in blocked }.shuffled()
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { emptyList() }
+                    if (!sessionStillActive()) return@launch
+                    val batch = mix(familiar, discoveries, flow.discovery)
+                    if (batch.isNotEmpty()) {
+                        appendTracks(player, batch, queueSession, true)
+                        added = batch.size
+                        return@launch
+                    }
+                }
                 val fallbackCandidates = mutableListOf<MusicTrack>()
                 for (anchor in seeds) {
                     val candidates = try {
@@ -529,6 +621,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         AudioLevels.clear()
+        ListeningActions.clear()
+        PipesWidget.refresh(this)
         serviceScope.cancel()
         radioSource = null
         mediaSession?.run {

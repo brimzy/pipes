@@ -18,6 +18,10 @@
         android:label="Pipes"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
+        <receiver android:name=".PipesWidget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pipes_widget" />
+        </receiver>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <provider
             android:name="androidx.core.content.FileProvider"

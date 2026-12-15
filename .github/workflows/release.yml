@@ -68,11 +68,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(awk -F'"' '/versionName = / {print $2; exit}' app/build.gradle.kts)
-          [[ "$version" =~ ^5\.2\.[0-9]+$ ]]
+          [[ "$version" =~ ^5\.4\.[0-9]+$ ]]
           tag="v$version"
           gh release create "$tag" \
             app/build/outputs/apk/release/app-release.apk \
             --target "$GITHUB_SHA" \
             --title "Pipes Music $version" \
-            --notes-file docs/releases/5.2.md \
+            --notes-file docs/releases/5.4.md \
             --latest

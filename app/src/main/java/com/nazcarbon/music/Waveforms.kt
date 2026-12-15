@@ -54,10 +54,20 @@ internal object Waveforms {
             val key = MessageDigest.getInstance("SHA-256").digest("$source/$size".toByteArray()).hex()
             val folder = File(context.cacheDir, "waveforms").apply { mkdirs() }
             val file = File(folder, key)
-            val data = if (file.length() == RECORD_BYTES.toLong()) file.readBytes() else {
-                val peaks = decode(context, uri)
+            val analyses = context.getSharedPreferences("analysis", 0)
+            val data = if (file.length() == RECORD_BYTES.toLong() && analyses.getString("source:" + track.id, null) == key) file.readBytes() else {
+                val (peaks, stats) = decode(context, uri)
                 currentCoroutineContext().ensureActive()
                 file.writeBytes(peaks)
+                val genre = runCatching {
+                    val tags = android.media.MediaMetadataRetriever()
+                    try {
+                        tags.setDataSource(context, uri)
+                        tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim()?.takeIf { it.isNotBlank() }
+                    } finally { tags.release() }
+                }.getOrNull()
+                analyses.edit().putString("source:" + track.id, key).putString(track.id, stats.encode())
+                    .putString("genre:" + track.id, genre).apply()
                 peaks
             }
             val hash = data.copyOfRange(256, 288).hex()
@@ -73,7 +83,7 @@ internal object Waveforms {
         duplicate.value = result?.second
     }
 
-    private suspend fun decode(context: Context, uri: Uri): ByteArray {
+    private suspend fun decode(context: Context, uri: Uri): Pair<ByteArray, TrackAnalysis> {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -90,6 +100,7 @@ internal object Waveforms {
             decoder.configure(format, null, null, 0)
             decoder.start()
             val info = MediaCodec.BufferInfo()
+            val scan = AudioScan()
             val peaks = FloatArray(256)
             val fingerprint = features()
             val digest = MessageDigest.getInstance("SHA-256")
@@ -123,6 +134,7 @@ internal object Waveforms {
                     val pcm = requireNotNull(decoder.getOutputBuffer(output)).slice()
                     NativeSpectrum.peaks(pcm, info.size, channels, frames, duration * rate / 1_000_000, peaks)
                     if (frames < rate * 60L) NativeSpectrum.features(pcm, info.size, channels, frames, rate, fingerprint)
+                    scan.accept(pcm, channels, frames, rate)
                     digest.update(pcm)
                     frames += info.size / (channels * 2)
                 }
@@ -132,7 +144,7 @@ internal object Waveforms {
             require(frames > 0)
             return ByteArray(256) { (peaks[it] * 255).toInt().toByte() } + digest.digest() +
                 ByteBuffer.allocate(4).putInt((frames / rate).toInt()).array() +
-                ByteArray(FEATURE_BYTES).also { fingerprint.get(it) }
+                ByteArray(FEATURE_BYTES).also { fingerprint.get(it) } to scan.finish(frames, rate)
         } finally {
             codec?.release()
             extractor.release()

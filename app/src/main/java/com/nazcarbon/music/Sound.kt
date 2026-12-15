@@ -12,6 +12,8 @@ internal object Sound {
     // Ten EQ gains, preamp, width, leveling, master switch.
     fun flat() = FloatArray(14).apply { this[11] = 1f }
     @Volatile var controls = flat()
+    @Volatile var normalize = false
+    @Volatile var adaptive = false
     @Volatile var fade = 0
     fun prefs(context: Context) = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
     fun read(context: Context, name: String) = flat().also { values ->
@@ -25,6 +27,8 @@ internal object Sound {
     }
     fun load(context: Context) {
         controls = read(context, "active")
+        normalize = prefs(context).getBoolean("normalize", false)
+        adaptive = prefs(context).getBoolean("adaptive", false)
         fade = prefs(context).getInt("fade", 0).coerceIn(0, 8)
     }
 }
@@ -72,10 +76,29 @@ internal fun SoundPanel(context: Context) {
                 valueRange = if (width) 0f..2f else -12f..12f)
         }
     }
+    var normalize by remember { mutableStateOf(Sound.normalize) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Normalize analyzed tracks", Modifier.weight(1f))
+        Switch(normalize, {
+            normalize = it
+            Sound.normalize = it
+            Sound.prefs(context).edit().putBoolean("normalize", it).apply()
+        })
+    }
+    Text("From the next song, lower loud tracks to −16 LUFS. Auto volume takes priority when active.", style = MaterialTheme.typography.bodySmall)
     Text(if (fade == 0) "Crossfade off" else "Crossfade · $fade seconds")
     Slider(fade.toFloat(), {
         fade = it.roundToInt()
         Sound.fade = fade
         Sound.prefs(context).edit().putInt("fade", fade).apply()
     }, valueRange = 0f..8f, steps = 7)
+    var adaptive by remember { mutableStateOf(Sound.adaptive) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Adapt fade to tempo and silence", Modifier.weight(1f))
+        Switch(adaptive, {
+            adaptive = it
+            Sound.adaptive = it
+            Sound.prefs(context).edit().putBoolean("adaptive", it).apply()
+        }, enabled = fade > 0)
+    }
 }

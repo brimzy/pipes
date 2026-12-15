@@ -44,6 +44,8 @@ class AppReleaseTest {
         assertEquals(50200L, update.versionCode)
         assertEquals(update, AppRelease.decode(update.encode()))
         assertEquals(50201L, AppRelease.parse(release("v5.2.1"))!!.versionCode)
+        assertEquals(50400L, AppRelease.parse(release("v5.4.0"))!!.versionCode)
+        assertEquals(50401L, AppRelease.parse(release("v5.4.1"))!!.versionCode)
         assertNull(AppRelease.parse(release("v5.1.0")))
     }
     @Test fun `version five rejects Android version code overflow`() {

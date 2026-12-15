@@ -9,11 +9,19 @@ import kotlinx.coroutines.*
 @UnstableApi
 internal class Crossfade(
     private val main: ExoPlayer,
+    private val analysis: (String) -> TrackAnalysis?,
     private val create: () -> ExoPlayer
 ) : Player.Listener {
     private var incoming: ExoPlayer? = null
     private fun gain(t: Float) = if (NativeSpectrum.available) NativeSpectrum.fade(t) else t
     private var original = 1f
+    private var incomingVolume = 1f
+    private var normalized = false
+    private fun level(item: MediaItem?): Float {
+        val controls = Sound.controls
+        if (!Sound.normalize || (controls[13] > 0 && controls[12] > 0)) return 1f
+        return item?.let { analysis(it.mediaId)?.normalizedVolume } ?: 1f
+    }
     private var failed: MediaItem? = null
 
     private fun clear() {
@@ -33,6 +41,11 @@ internal class Crossfade(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         failed = null
+        if (!SleepTimer.fading && (Sound.normalize || normalized)) {
+            original = level(mediaItem)
+            normalized = Sound.normalize
+            main.volume = original
+        }
         val other = incoming ?: return
         val elapsed = other.currentPosition
         val resume = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
@@ -46,9 +59,12 @@ internal class Crossfade(
         scope.launch {
             try {
                 while (isActive) {
-                    val window = Sound.fade * 1000L
+                    val maximum = if (SleepTimer.deadline != 0L && SleepTimer.remaining < 17000) 0L else Sound.fade * 1000L
                     val left = main.duration - main.currentPosition
                     val next = main.nextMediaItemIndex
+                    val window = if (Sound.adaptive && next >= 0 && left in 1..maximum + 3000)
+                        main.currentMediaItem?.let { analysis(it.mediaId) }?.fadeTo(analysis(main.getMediaItemAt(next).mediaId), maximum) ?: maximum
+                    else maximum
                     if (window == 0L || !main.isPlaying || main.repeatMode == Player.REPEAT_MODE_ONE ||
                         main.duration <= window * 2 || left !in 1..window + 2500 || next < 0) {
                         if (left > 0 || !main.isPlaying || window == 0L) clear()
@@ -60,6 +76,7 @@ internal class Crossfade(
                     if (failed == item) { delay(250); continue }
                     val other = incoming ?: create().also {
                         original = main.volume
+                        incomingVolume = if (Sound.normalize) level(item) else original
                         incoming = it
                         it.volume = 0f
                         it.setMediaItem(item)
@@ -74,7 +91,7 @@ internal class Crossfade(
                         if (!other.playWhenReady) other.play()
                         val fraction = minOf(window - left, other.currentPosition).toFloat() / window
                         main.volume = original * gain(1f - fraction)
-                        other.volume = original * gain(fraction)
+                        other.volume = incomingVolume * gain(fraction)
                     }
                     delay(30)
                 }

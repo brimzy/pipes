@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Pipes 5.2.0 — a music player with artwork discovery, song radio, and local audio.</strong><br />
+  <strong>Pipes 5.4.0 — a music player with artwork discovery, song radio, and local audio.</strong><br />
   Monochrome charcoal surfaces. An artwork atmosphere that follows your music. Neutral text and small color accents for active controls. Your library, queue, and playback in one place.
 </p>
 
@@ -32,7 +32,7 @@
 3. Open Pipes and choose **Start tutorial** for seven short lessons with silent practice controls. You can choose **Later**, pause at any lesson, or resume from **Settings → Learn Pipes**.
 4. Search for a song or artist, paste a YouTube or Spotify link into **Search**, or use the top-bar folder button to play a local file. Tap a song to open the full player.
 
-**Upgrading from 4.x:** download the first 5.0 APK directly from Releases. The 4.x updater does not recognize 5.x release tags. Install over the existing official app to preserve your library; 5.0 recognizes future 5.x updates.
+**Upgrading to 5.4.0?** Download the APK directly and install over your existing official app to preserve your library. Earlier updaters do not recognize 5.4 tags. See [the Android release notes](docs/releases/5.4.md).
 
 Requires **Android 8.0 or newer**. Install new releases over the existing app to keep your library and settings.
 
@@ -61,6 +61,8 @@ Each lesson has a **Try…** button that opens the relevant part of the real app
 </p>
 
 ## What it does
+
+Open **My Pipes** on Home or Now Playing for the sleep timer, queue saving, session bookmarks, audio details, Flow, Replay and searchable listening history. Replay counts song starts locally from 5.4 onward. Use History to clear those statistics.
 
 | Feature | How it works |
 | :--- | :--- |
