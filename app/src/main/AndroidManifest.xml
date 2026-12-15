@@ -15,6 +15,7 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_adaptive"
         android:label="Pipes"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
@@ -32,6 +33,7 @@
         </provider>
         <activity
             android:name=".MainActivity"
+            android:icon="@mipmap/ic_launcher_adaptive"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

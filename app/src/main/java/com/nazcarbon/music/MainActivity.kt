@@ -770,7 +770,6 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val snackbar = remember { SnackbarHostState() }
-                var tools by remember { mutableStateOf(false) }
                 fun editNotice(label: String, undo: (() -> Boolean)?) {
                     lifecycleScope.launch {
                         snackbar.currentSnackbarData?.dismiss()
@@ -1197,8 +1196,6 @@ class MainActivity : ComponentActivity() {
                     player.removeMediaItem(index)
                     editNotice("Removed from queue", edit.finish())
                 }
-                if (tools) ListeningPanel(source, likedTracks + recentListening,
-                    { tools = false; play(it) }, ::chooseTracksForPlaylist, { tools = false })
                 LaunchedEffect(error, notice) {
                     (error ?: notice)?.let { snackbar.showSnackbar(it) }
                 }
@@ -1214,7 +1211,6 @@ class MainActivity : ComponentActivity() {
                         }
                 }
                 CompositionLocalProvider(
-                    LocalListening provides { tools = true },
                     LocalDownloadTrack provides ::chooseDownload,
                     LocalDownloadStates provides downloadStates,
                     LocalTrackSelection provides TrackSelection(selectedTracks) { track ->
@@ -1441,6 +1437,10 @@ class MainActivity : ComponentActivity() {
                         !showMiniPlayer -> DockClearance + 16.dp
                         else -> DockClearance + 90.dp
                     }
+                    ListeningOrb(isPlaying, collectionBottom, page == "Now playing") { close ->
+                        ListeningPanel(source, likedTracks + recentListening,
+                            { close(); play(it) }, ::chooseTracksForPlaylist, close)
+                    }
                     CollectionAddAnimation(collectionAdded, { collectionAdded = null },
                         Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = collectionBottom))
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (showDock) DockClearance + 8.dp else 8.dp))
@@ -1515,7 +1515,6 @@ class MainActivity : ComponentActivity() {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             PipesWordmark()
             Spacer(Modifier.weight(1f))
-            if (page == "Home") TextButton(LocalListening.current) { Text("My Pipes", color = PipesPalette.Cyan) }
             if (page == "Home") IconButton(onClick = { onSearch("") }) { Icon(Icons.Default.Search, "Search music", tint = PipesPalette.Cyan) }
             IconButton(onClick = { keyboard?.hide(); onSettings() }) { Icon(Icons.Default.Settings, "App settings", tint = Muted) }
             IconButton(onClick = onOpenAudio) { Icon(Icons.Default.FolderOpen, "Open local audio, including lossless FLAC and WAV", tint = Muted) }
@@ -2356,7 +2355,6 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
                 if (showLyrics) TextButton({ immersive = true }, Modifier.weight(1f)) { Text("Full lyrics") }
                 else Text("Now playing", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(LocalListening.current) { Text("My Pipes", color = PipesPalette.Cyan) }
                 IconButton(onClick = { feedback(onClose) }) { Icon(Icons.Default.KeyboardArrowDown, "Minimize player", tint = Ink) }
                 IconButton(onClick = { feedback(onStop) }) { Icon(Icons.Default.Close, "Stop playback and close player", tint = Ink) }
             }

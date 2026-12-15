@@ -8,6 +8,10 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import com.nazcarbon.music.data.*
 import com.nazcarbon.music.ui.theme.PipesPalette as P
@@ -23,8 +26,6 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
-
-internal val LocalListening = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
 private fun Heading(label: String) {
@@ -49,43 +50,52 @@ internal fun ListeningPanel(source: NewPipeMusicSource, favorites: List<MusicTra
     var revision by remember { mutableIntStateOf(0) }
     var tab by remember { mutableStateOf("Player") }
     var status by remember(tab) { mutableStateOf("") }
-    Dialog(close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = P.Background, contentColor = P.Text) {
-            Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("My Pipes", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    TextButton(close) { Text("Done") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("My Pipes", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(close) { Text("Done") }
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup().background(P.Background, RoundedCornerShape(18.dp))
+            .padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("Player", "Flow", "Replay", "History").forEach { label ->
+                val selected = tab == label
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+                    .then(if (selected) Modifier.background(P.Raised) else Modifier)
+                    .selectable(selected, role = Role.Tab) { tab = label }
+                    .heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                    Text(label, color = if (selected) P.Cyan else P.Text, fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                 }
-                Choices(listOf("Player", "Flow", "Replay", "History"), tab) { tab = it }
-                if (status.isNotEmpty()) Text(status, color = P.Cyan, modifier = Modifier.padding(vertical = 8.dp))
-                when (tab) {
-                    "Player" -> PlayerTools(save, close) { status = it }
-                    "Flow" -> FlowPanel(source, favorites, close)
-                    else -> {
-                        val events by produceState<List<Listen>?>(null, tab, revision) {
-                            value = withContext(Dispatchers.IO) {
-                                try { Journal(context).use { it.read() } }
-                                catch (_: android.database.SQLException) { emptyList() }
-                            }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (status.isNotEmpty()) Text(status, color = P.Cyan, modifier = Modifier.padding(vertical = 8.dp))
+        when (tab) {
+            "Player" -> PlayerTools(save, close) { status = it }
+            "Flow" -> FlowPanel(source, favorites, close)
+            else -> {
+                val events by produceState<List<Listen>?>(null, tab, revision) {
+                    value = withContext(Dispatchers.IO) {
+                        try { Journal(context).use { it.read() } }
+                        catch (_: android.database.SQLException) { emptyList() }
+                    }
+                }
+                val history = events
+                when {
+                    history == null -> LinearProgressIndicator()
+                    history.isEmpty() -> Text("Play a song to start your on-device history.")
+                    tab == "History" -> History(history, play) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { Journal(context).use { it.clear() } }
+                            revision++
                         }
-                        val history = events
-                        when {
-                            history == null -> LinearProgressIndicator()
-                            history.isEmpty() -> Text("Play a song to start your on-device history.")
-                            tab == "History" -> History(history, play) {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { Journal(context).use { it.clear() } }
-                                    revision++
-                                }
-                            }
-                            else -> Replay(history, play) { lines ->
-                                scope.launch {
-                                    try {
-                                        val intent = withContext(Dispatchers.IO) { replayCard(context, lines) }
-                                        context.startActivity(Intent.createChooser(intent, "Share Replay"))
-                                    } catch (_: Exception) { status = "Couldn't share this card." }
-                                }
-                            }
+                    }
+                    else -> Replay(history, play) { lines ->
+                        scope.launch {
+                            try {
+                                val intent = withContext(Dispatchers.IO) { replayCard(context, lines) }
+                                context.startActivity(Intent.createChooser(intent, "Share Replay"))
+                            } catch (_: Exception) { status = "Couldn't share this card." }
                         }
                     }
                 }

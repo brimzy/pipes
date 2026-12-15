@@ -1,3 +1,4 @@
 <resources>
     <color name="pipes_background">#000000</color>
+    <color name="pipes_icon_black">#080808</color>
 </resources>
