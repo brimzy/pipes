@@ -29,7 +29,7 @@ import java.util.*
 
 @Composable
 private fun Heading(label: String) {
-    Text(label, color = P.Cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp,
+    Text(label, color = P.TextSoft, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp,
         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
 }
 
@@ -250,7 +250,7 @@ private fun SongLink(song: MusicTrack, count: String, play: (MusicTrack) -> Unit
             Text(song.title, fontWeight = FontWeight.Bold)
             Text(song.artist, color = P.Text.copy(alpha = .65f), fontSize = 13.sp)
         }
-        Text(count, color = P.Cyan)
+        Text(count, color = P.TextSoft)
     }
 }
 

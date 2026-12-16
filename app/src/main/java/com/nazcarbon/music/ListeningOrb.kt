@@ -13,7 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,7 +36,7 @@ private fun WaveMark(playing: Boolean, modifier: Modifier) {
             val level = levels.value[index * 5].coerceIn(0f, 1f)
             val length = (height + level * (24 - height)) * unit
             val x = center.x + (index - 4) * 6 * unit
-            drawLine(Color.White, Offset(x, center.y - length), Offset(x, center.y + length),
+            drawLine(P.TextSoft, Offset(x, center.y - length), Offset(x, center.y + length),
                 4f * unit, StrokeCap.Round)
         }
     }
@@ -54,7 +54,6 @@ internal fun ListeningOrb(
     var heightFraction by rememberSaveable { mutableFloatStateOf(-1f) }
     var dragX by remember { mutableStateOf<Float?>(null) }
     val defaultHeight = if (inPlayer) .28f else 1f
-    val pulse = rememberAudioLevels(playing && !open && ValueAnimator.areAnimatorsEnabled(), artwork = true)
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 12.dp)) {
         val diameter = 52.dp
         val density = LocalDensity.current
@@ -72,20 +71,9 @@ internal fun ListeningOrb(
         if (!open) {
             Box(Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) }
                 .size(diameter)
-                .graphicsLayer {
-                    val lift = pulse.value[0].coerceIn(0f, 1f)
-                    scaleX = 1f + .045f * lift
-                    scaleY = scaleX
-                    shadowElevation = (9.dp.toPx() + 6.dp.toPx() * lift)
-                    shape = CircleShape
-                    ambientShadowColor = P.Cyan
-                    spotShadowColor = P.Cyan
-                }
-                .clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xff34464a), P.Dock, P.Background),
-                    center = with(density) { Offset(14.dp.toPx(), 5.dp.toPx()) },
-                    radius = with(density) { 54.dp.toPx() }))
-                .border(1.dp, Brush.linearGradient(listOf(P.Cyan, P.Line, P.Cyan.copy(alpha = .45f))), CircleShape)
+                .shadow(4.dp, CircleShape)
+                .background(P.Card)
+                .border(1.dp, P.Line, CircleShape)
                 .pointerInput(span, range) {
                     detectDragGestures(
                         onDragCancel = { dragX = null },
@@ -141,11 +129,10 @@ private fun OrbCard(origin: Offset, playing: Boolean, dismiss: () -> Unit, panel
                     shape = RoundedCornerShape(30.dp + (minOf(maxWidth, 468.dp, cardHeight) / 2 - 30.dp) *
                         (1f - progress.value)),
                     color = P.Dock, contentColor = P.Text,
-                    border = BorderStroke(1.dp, Brush.linearGradient(listOf(P.Cyan.copy(alpha = .7f), P.Line, P.Raised))),
-                    shadowElevation = 16.dp,
+                    border = BorderStroke(1.dp, P.Line),
+                    shadowElevation = 8.dp,
                 ) {
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(P.Cyan.copy(alpha = .065f),
-                        Color.Transparent, P.Background.copy(alpha = .4f))))) {
+                    Box(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - .3f) / .7f).coerceIn(0f, 1f) }) {
                             panel(close)
                         }
