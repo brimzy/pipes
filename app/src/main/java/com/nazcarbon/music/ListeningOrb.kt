@@ -129,7 +129,6 @@ private fun OrbCard(origin: Offset, playing: Boolean, dismiss: () -> Unit, panel
                     shape = RoundedCornerShape(30.dp + (minOf(maxWidth, 468.dp, cardHeight) / 2 - 30.dp) *
                         (1f - progress.value)),
                     color = P.Dock, contentColor = P.Text,
-                    border = BorderStroke(1.dp, P.Line),
                     shadowElevation = 8.dp,
                 ) {
                     Box(Modifier.fillMaxSize()) {
