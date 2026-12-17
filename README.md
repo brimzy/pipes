@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Pipes 5.4.3 — a music player with artwork discovery, song radio, and local audio.</strong><br />
+  <strong>Pipes 5.4.4 — a music player with artwork discovery, song radio, and local audio.</strong><br />
   Monochrome charcoal surfaces. An artwork atmosphere that follows your music. Neutral text and small color accents for active controls. Your library, queue, and playback in one place.
 </p>
 
@@ -62,7 +62,7 @@ Each lesson has a **Try…** button that opens the relevant part of the real app
 
 ## What it does
 
-Tap the floating waveform orb to open **My Pipes** for the sleep timer, queue saving, session bookmarks, audio details, Flow, Replay and searchable listening history. Drag the orb to either edge. Replay counts song starts locally from 5.4 onward. Use History to clear those statistics.
+Open **Settings → My Pipes** for the sleep timer, queue saving, session bookmarks, audio details, Flow, Replay and searchable listening history. Replay counts song starts locally from 5.4 onward. Use History to clear those statistics.
 
 | Feature | How it works |
 | :--- | :--- |
@@ -82,13 +82,13 @@ Swipe a song card or row left to add it to the queue, farther left to play it ne
 
 ## Design & gestures
 
-Pipes uses a charcoal canvas and translucent surfaces over a persistent artwork backdrop with neutral typography, a restrained cyan accent, Libron regular and bold typography, and a four-point spacing grid. Home combines a featured recording with an artwork grid that refreshes around the selected song. Radio keeps source relevance within a bounded selection window while varying artists and excluding duplicate recordings. It reads additional source pages and adds up to 30 upcoming songs per batch, continuously refilling after single songs and online playlists. Playlist queues expose every selected track immediately; audio URLs resolve when loaded. Up next follows the actual shuffle order.
+Pipes uses a charcoal canvas and rounded, borderless music cards with neutral typography, a restrained cyan accent, Libron regular and bold typography, and a four-point spacing grid. Home combines a featured recording with an artwork grid that refreshes around the selected song. Radio keeps source relevance within a bounded selection window while varying artists and excluding duplicate recordings. It reads additional source pages and adds up to 30 upcoming songs per batch, continuously refilling after single songs and online playlists. Playlist queues expose every selected track immediately; audio URLs resolve when loaded. Up next follows the actual shuffle order.
 
 A compact floating navigation dock expands the active destination, with custom line icons and a single moving cyan marker. Its translucent ink surface shares the player’s subtle edge lighting and soft shadows. Spring feedback makes selection and presses responsive.
 
-Artwork has a muted two-pixel rim and consistent shadows. Home and Explore share the same card layout and spacing. Library opens directly into collection actions, downloads, playlists and liked songs, without duplicate featured recordings. The player presents the original artwork. Its waveform previews time immediately while dragging, grows and glows around the preview point, and commits the seek on release.
+Home and Explore share the same card layout and spacing. Library opens directly into collection actions, downloads, playlists and liked songs, without duplicate featured recordings. The player presents the original artwork. Its waveform previews time immediately while dragging, grows and glows around the preview point, and commits the seek on release.
 
-Playback opens in the full player, with the original waveform seek design. Swipe the full player’s lower controls or the mini-player song row left for next or right for previous. Tap **Home** to refresh recommendations. Browse featured songs with the carousel arrows. Minimize the full player to keep a compact player with a slim seek bar and elapsed/total time above navigation. The close button stops playback, clears the queue, and dismisses the player; the down arrow minimizes while music continues. Hold a song row or discovery card to select songs in bulk; the three-dot menu opens song actions. Use **+** in the player to choose or create a playlist or custom album. Open a collection to rename it, remove songs, delete it, or add all of its songs to another collection. Artist releases have **Add whole release** for saving an album at once. Kirby inhales cover artwork after successful additions. Open a playlist or custom album and choose **Choose artwork** to use your own image or animated GIF. Covers appear in Library and the collection picker, stay saved when the original file is moved, and can be changed or reset with **Use default artwork**.
+Playback opens in the full player, with the original waveform seek design. Swipe the full player’s lower controls or the mini-player song row left for next or right for previous. Tap **Refresh** on Home for new recommendations. Tap the featured cover to play or reopen the current song. Minimize the full player to keep a compact player with a slim seek bar and elapsed/total time above navigation. The close button stops playback, clears the queue, and dismisses the player; the down arrow minimizes while music continues. Hold a song row or discovery card to select songs in bulk; the three-dot menu opens song actions. Use **+** in the player to choose or create a playlist or custom album. Open a collection to rename it, remove songs, delete it, or add all of its songs to another collection. Artist releases have **Add whole release** for saving an album at once. A short message confirms each addition. Open a playlist or custom album and choose **Choose artwork** to use your own image or animated GIF. Covers appear in Library and the collection picker, stay saved when the original file is moved, and can be changed or reset with **Use default artwork**.
 
 ## Updates & settings
 

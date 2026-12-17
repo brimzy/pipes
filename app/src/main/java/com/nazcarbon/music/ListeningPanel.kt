@@ -37,7 +37,7 @@ private fun Heading(label: String) {
 private fun Choices(values: List<String>, active: String, choose: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         values.forEach { value ->
-            FilterChip(value == active, { choose(value) }, { Text(value) })
+            FilterChip(value == active, { choose(value) }, { Text(value) }, border = null)
         }
     }
 }

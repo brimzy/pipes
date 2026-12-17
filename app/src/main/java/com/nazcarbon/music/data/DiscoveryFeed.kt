@@ -21,8 +21,10 @@ class DiscoveryFeed(
         artists: List<String>,
         region: String = "AUTO",
         replacePage: Boolean = false,
+        reuseExisting: Boolean = false,
     ): List<MusicTrack> {
         val signature = listOf(region) + seeds.map { it.pageUrl } + artists.map { it.trim().lowercase() }.sorted()
+        if (reuseExisting && !replacePage && signature == profile && seen.isNotEmpty()) return seen
         if (signature != profile) {
             profile = signature
             seen = emptyList()

@@ -22,8 +22,15 @@ import com.nazcarbon.music.ui.theme.PipesPalette
     onBack: () -> Unit,
     tutorialCompleted: Boolean,
     onTutorial: () -> Unit,
+    listening: @Composable (() -> Unit) -> Unit,
     regionPicker: @Composable () -> Unit,
 ) {
+    var showListening by remember { mutableStateOf(false) }
+    if (showListening) {
+        androidx.activity.compose.BackHandler { showListening = false }
+        listening { showListening = false }
+        return
+    }
     val appVersion = remember {
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
         @Suppress("DEPRECATION")
@@ -36,10 +43,11 @@ import com.nazcarbon.music.ui.theme.PipesPalette
             Text("Settings", color = PipesPalette.Heading, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(onClick = { showListening = true }) { Text("My Pipes") }
             Text("Learn Pipes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Seven short lessons on finding music, playback, queues, collections, covers, and downloads. Your place is saved when you close the guide.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = onTutorial) { Text(if (tutorialCompleted) "Replay tutorial" else "Open tutorial") }
+            FilledTonalButton(onClick = onTutorial) { Text(if (tutorialCompleted) "Replay tutorial" else "Open tutorial") }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("App updates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Check for new releases when you open Pipes. Declining an update postpones reminders for five days.",

@@ -6,6 +6,16 @@ import org.junit.Test
 class DiscoveryFeedTest {
     private fun song(id: String, artist: String = "Artist $id") = MusicTrack(id, "Song $id", artist, 210, "", "", "https://song/$id")
 
+    @Test fun `returning home reuses songs until explicit refresh`() {
+        var requests = 0
+        val feed = DiscoveryFeed({ _, _ -> listOf(song("result-${++requests}")) }, { error("Unexpected search") })
+        val seeds = listOf(song("seed"))
+        repeat(2) { feed.refresh(seeds, emptyList(), reuseExisting = true) }
+        assertEquals(1, requests)
+        feed.refresh(seeds, emptyList(), replacePage = true, reuseExisting = true)
+        assertEquals(2, requests)
+    }
+
     @Test fun `home samples only six entries from a long playlist`() {
         var reads = 0
         val tracks = object : AbstractList<MusicTrack>() {

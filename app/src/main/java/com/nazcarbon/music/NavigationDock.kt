@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -46,7 +47,7 @@ private fun selectedTab(page: String): Int = when (page) {
 }
 
 @Composable
-internal fun BendPanel(page: String, modifier: Modifier, artwork: String = "") {
+internal fun BendPanel(page: String, modifier: Modifier) {
     val selected = selectedTab(page)
     val density = LocalDensity.current
     val firstCenter = .5f / destinations.size
@@ -102,9 +103,7 @@ internal fun BendPanel(page: String, modifier: Modifier, artwork: String = "") {
             }
         }
     }
-    Box(modifier.carbonSurface(shape, elevation = 20.dp, color = P.Background)) {
-        if (artwork.isNotBlank()) PlayerBackdrop(artwork, Modifier.matchParentSize())
-    }
+    Box(modifier.background(P.Background, shape))
 }
 
 @Composable

@@ -72,11 +72,11 @@ internal class ReactiveAudioProcessor : BaseAudioProcessor() {
 }
 
 @Composable
-internal fun rememberAudioLevels(active: Boolean, artwork: Boolean = false): State<FloatArray> {
-    val silence = remember(artwork) { FloatArray(if (artwork) 1 else 48) }
-    val levels = remember(artwork) { mutableStateOf(silence) }
+internal fun rememberAudioLevels(active: Boolean): State<FloatArray> {
+    val silence = remember { FloatArray(48) }
+    val levels = remember { mutableStateOf(silence) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(active, lifecycle, artwork) {
+    LaunchedEffect(active, lifecycle) {
         if (!active) {
             levels.value = silence
             return@LaunchedEffect
@@ -94,7 +94,7 @@ internal fun rememberAudioLevels(active: Boolean, artwork: Boolean = false): Sta
                 val current = levels.value
                 var changed = false
                 for (i in smoothed.indices) {
-                    val value = if (artwork) target.last() else target[i]
+                    val value = target[i]
                     val delta = value - current[i]
                     smoothed[i] = if (abs(delta) < .001f) value
                         else current[i] + delta * if (delta > 0f) attack else decay

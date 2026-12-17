@@ -27,8 +27,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Repeat
@@ -75,8 +73,6 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -91,7 +87,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -291,7 +286,6 @@ class MainActivity : ComponentActivity() {
                 var artworkTarget by rememberSaveable { mutableStateOf<String?>(null) }
                 var savingArtwork by remember { mutableStateOf(false) }
                 var selectedTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
-                var collectionAdded by remember { mutableStateOf<CollectionAdded?>(null) }
                 var downloadTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
                 var downloadAlbum by remember { mutableStateOf<String?>(null) }
                 var downloadTitle by remember { mutableStateOf("Download song") }
@@ -630,7 +624,6 @@ class MainActivity : ComponentActivity() {
                     showNewPlaylistDialog = false
                     tracksToSave = emptyList()
                     selectedTracks = emptyList()
-                    if (collection.tracks.isNotEmpty()) collectionAdded = CollectionAdded(collection.tracks, clean)
                     notice = "${if (album) "Album" else "Playlist"} created · $clean"
                 }.exceptionOrNull()?.message
 
@@ -871,7 +864,6 @@ class MainActivity : ComponentActivity() {
                     else {
                         playlists = playlists.map { if (it.name == name) updated else it }
                         PlaylistStore.save(prefs, playlists)
-                        collectionAdded = CollectionAdded(additions, name)
                         notice = "Added ${additions.size} ${if (additions.size == 1) "song" else "songs"} to $name"
                     }
                     tracksToSave = emptyList()
@@ -1242,26 +1234,15 @@ class MainActivity : ComponentActivity() {
                     // Keep the panel at a fixed size while the keyboard resizes the content.
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
                         .padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    BendPanel(page.takeIf { showDock }.orEmpty(), Modifier.matchParentSize(), current?.thumbnailUrl.orEmpty())
+                    BendPanel(page.takeIf { showDock }.orEmpty(), Modifier.matchParentSize())
                     Column(Modifier.fillMaxSize().imePadding()) {
                         Column(Modifier.weight(1f)) {
-                            AnimatedVisibility(page !in listOf("Now playing", "Settings"),
-                                enter = if (page == "Search") EnterTransition.None
-                                else fadeIn(tween(160)) + expandVertically(tween(200, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(tween(120)) + shrinkVertically(tween(170, easing = FastOutSlowInEasing))) {
+                            if (page !in listOf("Now playing", "Settings")) {
                                 Header(query, ::search, page, { openAudio.launch(arrayOf("audio/*")) }, { settingsOrigin = page; page = "Settings" })
                             }
                             if (tutorial.practicing) TutorialPracticeBar(tutorial, current != null)
-                            AnimatedContent(targetState = page, modifier = Modifier.weight(1f).nestedScroll(miniPlayerScroll),
-                                transitionSpec = {
-                                    if (targetState == "Search" || initialState == "Search") {
-                                        (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                                    } else {
-                                        (fadeIn(tween(160)) + slideInVertically(tween(200, easing = LinearOutSlowInEasing)) { it / 24 })
-                                            .togetherWith(fadeOut(tween(100)) + slideOutVertically(tween(150)) { -it / 48 })
-                                            .using(null)
-                                    }
-                                }, label = "page transition") { visiblePage ->
+                            Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(miniPlayerScroll)) {
+                            val visiblePage = page
                             if (visiblePage == "Now playing" && current != null) {
                                 NowPlaying(
                                     current!!,
@@ -1285,7 +1266,11 @@ class MainActivity : ComponentActivity() {
                                     { chooseDownload(current!!) },
                                 )
                             } else when (visiblePage) {
-                                "Settings" -> AppSettingsScreen(this@MainActivity, updates, { page = settingsOrigin }, tutorial.progress.completed, tutorial::open) { RecommendationRegionPicker() }
+                                "Settings" -> AppSettingsScreen(this@MainActivity, updates, { page = settingsOrigin }, tutorial.progress.completed, tutorial::open,
+                                    listening = { close ->
+                                        ListeningPanel(source, likedTracks + recentListening,
+                                            { close(); play(it) }, ::chooseTracksForPlaylist, close)
+                                    }) { RecommendationRegionPicker() }
                                 "Library" -> Library(
                                     likedTracks,
                                     likedIds,
@@ -1386,7 +1371,7 @@ class MainActivity : ComponentActivity() {
                                 "Explore" -> ExploreScreen(exploreFeed, current, exploreSelection, { exploreSelection = it }, exploreScroll, ::search, ::play, ::toggleLike, ::startRadio, ::choosePlaylist, { exploreTracks = it })
                                 else -> DiscoveryHome(discoveryFeed, discoveryScroll, likedArtists.toList(), current,
                                     com.nazcarbon.music.data.ListeningProfile.seeds(current, recentListening, likedTracks, playlists),
-                                    recommendationRegion, likedIds, ::play, ::toggleLike, ::startRadio, ::choosePlaylist, isPlaying, ::openPlayer,
+                                    recommendationRegion, ::play, ::toggleLike, ::startRadio, ::choosePlaylist, ::openPlayer,
                                     homeRefreshRequest, homeRefreshRequest != homeRefreshHandled,
                                     { homeRefreshHandled = it }, { homeRefreshRequest++ })
                             }
@@ -1424,7 +1409,7 @@ class MainActivity : ComponentActivity() {
                                 "Home" -> {
                                     selectedTracks = emptyList()
                                     miniPlayerHidden = false
-                                    homeRefreshRequest++
+                                    if (page == "Home") homeRefreshRequest++
                                     page = "Home"
                                 }
                                 else -> page = destination
@@ -1432,17 +1417,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     }
-                    val collectionBottom = when {
-                        !showDock -> 80.dp
-                        !showMiniPlayer -> DockClearance + 16.dp
-                        else -> DockClearance + 90.dp
-                    }
-                    ListeningOrb(isPlaying, collectionBottom, page == "Now playing") { close ->
-                        ListeningPanel(source, likedTracks + recentListening,
-                            { close(); play(it) }, ::chooseTracksForPlaylist, close)
-                    }
-                    CollectionAddAnimation(collectionAdded, { collectionAdded = null },
-                        Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = collectionBottom))
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (showDock) DockClearance + 8.dp else 8.dp))
                     }
                 }
@@ -2345,7 +2319,6 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
         action()
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        PlayerStars(playing, Modifier.matchParentSize())
         val compact = maxHeight < 700.dp
         Column(
             Modifier.fillMaxSize().padding(horizontal = PipesSpace.Page, vertical = 8.dp),
@@ -2367,16 +2340,7 @@ private fun isSingleRelease(release: ArtistRelease): Boolean =
                 if (panel == 0) {
                     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val artworkSize = minOf(maxWidth * .7f, maxHeight, 280.dp).coerceAtLeast(0.dp)
-                        val pulse = rememberAudioLevels(playing && !showLyrics && android.animation.ValueAnimator.areAnimatorsEnabled(), artwork = true)
-                        if (artworkSize > 0.dp) Spacer(Modifier.matchParentSize().drawWithCache {
-                            val glow = Brush.radialGradient(listOf(PipesPalette.Text, Color.Transparent),
-                                radius = artworkSize.toPx() * .86f)
-                            onDrawBehind { drawRect(glow, alpha = .17f * pulse.value[0]) }
-                        })
-                        if (artworkSize > 0.dp) PlayerArtwork(track, Modifier.size(artworkSize).graphicsLayer {
-                            scaleX = 1f + .03f * pulse.value[0]
-                            scaleY = scaleX
-                        })
+                        if (artworkSize > 0.dp) PlayerArtwork(track, Modifier.size(artworkSize))
                     }
                 } else if (pager.currentPage == 1 || pager.targetPage == 1) {
                     key(track.id) {
@@ -2456,10 +2420,10 @@ private fun playbackTime(milliseconds: Long): String {
 @Composable
 private fun DiscoveryHome(
     feed: com.nazcarbon.music.data.DiscoveryFeed, list: androidx.compose.foundation.lazy.LazyListState,
-    artists: List<String>, current: MusicTrack?, seeds: List<MusicTrack>, region: String, liked: Set<String>,
+    artists: List<String>, current: MusicTrack?, seeds: List<MusicTrack>, region: String,
     onPlay: (MusicTrack) -> Unit, onLike: (MusicTrack) -> Unit,
     onRadio: (MusicTrack) -> Unit, onSave: (MusicTrack) -> Unit,
-    playing: Boolean, onOpenPlayer: () -> Unit,
+    onOpenPlayer: () -> Unit,
     refreshRequest: Int, refreshRequested: Boolean, onRefreshHandled: (Int) -> Unit, onRefresh: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -2492,7 +2456,7 @@ private fun DiscoveryHome(
         try {
             if (refreshRequested) list.scrollToItem(0)
             withContext(Dispatchers.IO) {
-                feed.refresh(latestSeeds, latestArtists, latestRegion, replacePage = refreshRequested)
+                feed.refresh(latestSeeds, latestArtists, latestRegion, replacePage = refreshRequested, reuseExisting = true)
             }
             tracks = feed.snapshot()
             if (refreshRequested) onRefreshHandled(refreshRequest)
@@ -2507,23 +2471,21 @@ private fun DiscoveryHome(
     }
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = PipesSpace.Page)) {
         item(key = "discovery-list-title") {
-            Column(Modifier.fillMaxWidth().padding(PipesSpace.Page)) {
-                Text(buildAnnotatedString {
-                    append("Find your ")
-                    withStyle(SpanStyle(color = PipesPalette.Heading)) { append("next feeling.") }
-                }, color = Ink, fontSize = 32.sp, lineHeight = 36.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(current?.let { "TUNED TO ${it.artist.uppercase()}" } ?: if (seeds.isNotEmpty() || artists.isNotEmpty()) "FROM YOUR LISTENING & LIBRARY" else "A NEW FREQUENCY", color = Muted, fontSize = 10.sp,
-                        letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRefresh, enabled = !loading) { Text("Refresh ↗", color = Ink) }
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = PipesSpace.Page, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("For you", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = onRefresh, enabled = !loading) { Text("Refresh", color = Muted) }
             }
         }
-        if (tracks.isNotEmpty() || current != null) item(key = "discovery-feature") {
-            FeaturedMusicCarousel(tracks, current, playing, onPlay, onOpenPlayer, onLike, onRadio, onSave)
+        val featured = current ?: tracks.firstOrNull()
+        if (featured != null) item(key = "discovery-feature") {
+            Box(Modifier.padding(horizontal = PipesSpace.Page).padding(bottom = PipesSpace.Gap)) {
+                MusicArtworkCard(featured, onPlay, onLike, onRadio, onSave,
+                    featured = true, openPlayer = if (current != null) onOpenPlayer else null)
+            }
         }
-        items(tracks.drop(1).chunked(2), key = { "discovery-pair:${it.first().id}" }) { pair ->
+        items(tracks.filterNot { it.id == featured?.id }.chunked(2), key = { "discovery-pair:${it.first().id}" }) { pair ->
             Row(Modifier.padding(horizontal = PipesSpace.Page).padding(bottom = PipesSpace.Page),
                 horizontalArrangement = Arrangement.spacedBy(PipesSpace.Gap)) {
                 pair.forEach { track ->
@@ -2537,7 +2499,7 @@ private fun DiscoveryHome(
                 when {
                     loading -> PipesLoading(Modifier.size(36.dp))
                     error != null -> TextButton(onClick = if (refreshRequested) onRefresh else ::loadMore) { Text(error!!, color = Accent) }
-                    exhausted -> TextButton(onClick = { exhausted = false; loadMore() }) { Text("Explore another wave", color = Accent) }
+                    exhausted -> TextButton(onClick = { exhausted = false; loadMore() }) { Text("Load more", color = Accent) }
                 }
             }
         }

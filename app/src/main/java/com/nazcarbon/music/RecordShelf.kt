@@ -26,7 +26,7 @@ import com.nazcarbon.music.ui.theme.PipesPalette
 }
 
 @Composable internal fun PlayerArtwork(track: MusicTrack, modifier: Modifier) {
-    Box(modifier.artworkSurface(RoundedCornerShape(28.dp), 28.dp)) {
+    Box(modifier.artworkSurface(RoundedCornerShape(28.dp), 4.dp)) {
         Crossfade(track.thumbnailUrl, animationSpec = tween(240), label = "artwork change") { artwork ->
             val description = "Artwork for ${track.title}. Swipe left for lyrics."
             if (artwork.isBlank()) {
