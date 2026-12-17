@@ -35,12 +35,13 @@ internal object RecordingPlayback {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (source == null) throw failure
+            if (source == null || failure.requiresYouTubeVerification()) throw failure
             try {
                 extract(match(source, primary.pageUrl))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (alternateFailure: Exception) {
+                if (alternateFailure.requiresYouTubeVerification()) throw alternateFailure
                 failure.addSuppressed(alternateFailure)
                 throw failure
             }

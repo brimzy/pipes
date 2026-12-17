@@ -31,6 +31,7 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     constructor(context: android.content.Context) : this(RecordingHistory.open(context))
 
     private companion object {
+        val audioCache = PlaybackSources<Recording>()
         const val MAX_RELEASE_PAGES = 100
         const val MAX_SEARCH_PAGES = 3
         const val DISCOGRAPHY_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
@@ -40,9 +41,6 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     private val service: StreamingService by lazy { NewPipe.getService("YouTube") }
     private val matches = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, MusicTrack>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MusicTrack>?) = size > 512
-    })
-    private val audioCache = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Pair<Long, MusicTrack>>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, MusicTrack>>?) = size > 64
     })
     private val discographyCache = ConcurrentHashMap<String, CachedDiscography>()
 
@@ -103,10 +101,9 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     }
 
     private fun youtubeTrack(url: String): MusicTrack {
-        val extractor = service.getStreamExtractor(url)
-        extractor.fetchPage()
-        return MusicTrack(url, extractor.name, extractor.uploaderName, extractor.length,
-            extractor.thumbnails.lastOrNull()?.url.orEmpty(), "", url)
+        val recording = recording(url)
+        return MusicTrack(url, recording.title, recording.artist, recording.duration,
+            recording.artwork.orEmpty(), "", url)
     }
 
     fun searchArtists(query: String): List<MusicArtist> {
@@ -575,7 +572,7 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         ) source else track
         return RecordingPlayback.resolve(input, recoveryAttempt, ::playableTrack) { candidate, alternate ->
             try {
-                resolveAudio(candidate, forceRefresh || recoveryAttempt > 0, alternate)
+                resolveAudio(candidate, forceRefresh || recoveryAttempt >= 2, alternate)
             } catch (failure: NoPlayableAudio) {
                 history?.failed(candidate)
                 throw failure
@@ -583,13 +580,23 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         }
     }
 
-    fun resolveForDownload(track: MusicTrack): ResolvedAudioDownload {
-        val playable = playableTrack(track)
-        val extractor = service.getStreamExtractor(playable.pageUrl)
+    private data class Recording(
+        val title: String, val artist: String, val duration: Long, val artwork: String?,
+        val streams: List<org.schabi.newpipe.extractor.stream.AudioStream>,
+    )
+
+    private fun recording(page: String, refresh: Boolean = false): Recording = audioCache.get(page, refresh) {
+        val extractor = service.getStreamExtractor(page)
         extractor.fetchPage()
-        val audio = extractor.audioStreams
+        val streams = extractor.audioStreams
             .filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
-            .maxByOrNull { it.averageBitrate }
+            .sortedByDescending { it.averageBitrate }
+        Recording(extractor.name, extractor.uploaderName, extractor.length,
+            extractor.thumbnails.lastOrNull()?.url, streams)
+    }
+
+    fun resolveForDownload(track: MusicTrack): ResolvedAudioDownload {
+        val audio = recording(playableTrack(track).pageUrl).streams.firstOrNull()
             ?: error("No downloadable audio is available for this recording.")
         val format = requireNotNull(audio.format) { "Unknown audio format." }
         return ResolvedAudioDownload(audio.content, format.mimeType, format.suffix).validated()
@@ -598,28 +605,21 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     private class NoPlayableAudio : IllegalStateException("YouTube returned no playable audio URL for this track")
 
     fun resolveAudio(track: MusicTrack, forceRefresh: Boolean = false, alternateFormat: Boolean = false): MusicTrack {
-        val cached = audioCache[track.pageUrl]
-        if (!forceRefresh && !alternateFormat && cached != null && System.currentTimeMillis() - cached.first < 10 * 60 * 1000) {
-            return cached.second.copy(id = track.id, title = track.title, artist = track.artist)
-        }
-        val streamExtractor = service.getStreamExtractor(track.pageUrl)
-        streamExtractor.fetchPage()
-        val streams = streamExtractor.audioStreams
-            .filter { it.isUrl && it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }
-            .sortedByDescending { it.averageBitrate }
+        val recording = recording(track.pageUrl, forceRefresh)
+        val streams = recording.streams
         val audio = RecordingPlayback.selectFormat(streams, alternateFormat) { it.format?.mimeType }
             ?: throw NoPlayableAudio()
         return track.copy(
-            title = streamExtractor.name.ifBlank { track.title },
-            artist = streamExtractor.uploaderName.ifBlank { track.artist },
-            durationSeconds = streamExtractor.length.coerceAtLeast(0),
-            thumbnailUrl = streamExtractor.thumbnails.lastOrNull()?.url ?: track.thumbnailUrl,
+            title = recording.title.ifBlank { track.title },
+            artist = recording.artist.ifBlank { track.artist },
+            durationSeconds = recording.duration.coerceAtLeast(0),
+            thumbnailUrl = recording.artwork ?: track.thumbnailUrl,
             streamUrl = audio.content,
             audioQuality = listOfNotNull(
                 audio.format?.name,
                 audio.averageBitrate.takeIf { it > 0 }?.let { "$it kbps" },
             ).joinToString(" · "),
-        ).also { audioCache[track.pageUrl] = System.currentTimeMillis() to it }
+        )
     }
 
     fun relatedSongs(track: MusicTrack, region: String = "AUTO", playlistId: String? = null): List<MusicTrack> {

@@ -1,5 +1,9 @@
 package com.nazcarbon.music
 
+import com.nazcarbon.music.data.requiresYouTubeVerification
+import com.nazcarbon.music.data.VERIFY_YOUTUBE
+import com.nazcarbon.music.data.youtubeMusicUrl
+
 import android.content.ComponentName
 import android.content.Intent
 import android.app.DownloadManager
@@ -261,6 +265,8 @@ class MainActivity : ComponentActivity() {
                 var isPlaying by remember { mutableStateOf(false) }
                 var loading by remember { mutableStateOf(false) }
                 var searchError by remember { mutableStateOf<String?>(null) }
+                var blockedTrack by remember { mutableStateOf<MusicTrack?>(null) }
+                var lastVerification by remember { mutableLongStateOf(0L) }
                 var error by remember { mutableStateOf<String?>(null) }
                 var upcomingQueue by remember { mutableStateOf<List<Int>>(emptyList()) }
                 var queueTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
@@ -380,7 +386,15 @@ class MainActivity : ComponentActivity() {
                         while (true) {
                             val extras = player.sessionExtras
                             val queueError = extras.getString("queue_error")
-                            if (queueError != null && queueError != lastQueueError) notice = queueError
+                            if (queueError == VERIFY_YOUTUBE) {
+                                val event = extras.getLong("verification_event")
+                                if (event != lastVerification && player.playerError != null &&
+                                    extras.getString("verification_item") == current?.id) {
+                                    lastVerification = event
+                                    blockedTrack = current
+                                    error = VERIFY_YOUTUBE
+                                }
+                            } else if (queueError != null && queueError != lastQueueError) notice = queueError
                             lastQueueError = queueError
                             position.longValue = player.currentPosition.coerceAtLeast(0)
                             duration = player.duration.coerceAtLeast(0)
@@ -426,6 +440,10 @@ class MainActivity : ComponentActivity() {
                             upcomingQueue = player.upcomingIndices()
                             player.currentMediaItem?.let { item ->
                                 audioQuality = item.mediaMetadata.extras?.getString("audio_quality").orEmpty()
+                                if (blockedTrack != null && blockedTrack?.id != item.mediaId) {
+                                    blockedTrack = null
+                                    if (error == VERIFY_YOUTUBE) error = null
+                                }
                                 current = track(item)
                             }
                         }
@@ -443,6 +461,7 @@ class MainActivity : ComponentActivity() {
 
                         override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) {
                             isPlaying = false
+                            if (blockedTrack?.id == current?.id && blockedTrack != null) return
                             error = playbackError.message ?: "Playback failed. Try another song or search again."
                         }
 
@@ -688,6 +707,7 @@ class MainActivity : ComponentActivity() {
                     playbackRequest += 1
                     val request = playbackRequest
                     current = track
+                    blockedTrack = null
                     isPlaying = false
                     error = null
                     buffering = true
@@ -711,7 +731,13 @@ class MainActivity : ComponentActivity() {
                             if (it is CancellationException) throw it
                             if (request != playbackRequest) return@onFailure
                             isPlaying = false
-                            error = it.message ?: "Couldn't start this stream. Try another result."
+                            buffering = false
+                            queueJob?.cancel()
+                            if (it.requiresYouTubeVerification()) {
+                                mediaPlayer?.pause()
+                                blockedTrack = track
+                                error = VERIFY_YOUTUBE
+                            } else error = it.message ?: "Couldn't start this stream. Try another result."
                         }
                     }
                     return request
@@ -725,6 +751,7 @@ class MainActivity : ComponentActivity() {
                     queueJob = null
                     mediaPlayer?.stop()
                     mediaPlayer?.clearMediaItems()
+                    blockedTrack = null
                     current = null
                     queueTracks = emptyList()
                     upcomingQueue = emptyList()
@@ -852,6 +879,20 @@ class MainActivity : ComponentActivity() {
                     queueTracks = ordered
                     val request = play(track, keepQueue = true, radio = radio)
                     enqueue(ordered.drop(1), request)
+                }
+
+                fun togglePlayback() {
+                    val blocked = blockedTrack
+                    val player = mediaPlayer
+                    if (blocked != null && current?.id == blocked.id) {
+                        blockedTrack = null
+                        error = null
+                        if (player?.currentMediaItem?.mediaId == blocked.id && player.playerError != null) {
+                            player.prepare()
+                            player.play()
+                        } else if (queueTracks.size > 1) playSequence(blocked, queueTracks)
+                        else play(blocked)
+                    } else player?.let { if (it.isPlaying) it.pause() else it.play() }
                 }
 
                 fun choosePlaylist(track: MusicTrack) { tracksToSave = listOf(track) }
@@ -1188,8 +1229,18 @@ class MainActivity : ComponentActivity() {
                     player.removeMediaItem(index)
                     editNotice("Removed from queue", edit.finish())
                 }
-                LaunchedEffect(error, notice) {
-                    (error ?: notice)?.let { snackbar.showSnackbar(it) }
+                LaunchedEffect(error, notice, blockedTrack, current?.id) {
+                    val blocked = blockedTrack
+                    if (blocked != null && blocked.id == current?.id && error == VERIFY_YOUTUBE) {
+                        if (snackbar.showSnackbar(VERIFY_YOUTUBE, "Open", withDismissAction = true,
+                                duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(blocked.youtubeMusicUrl())))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                error = "Install a browser or YouTube Music to open this song."
+                            }
+                        }
+                    } else (error ?: notice)?.let { snackbar.showSnackbar(it) }
                 }
                 val downloadStates = remember(downloads, downloadStatuses) {
                     downloads.filter { it.sourceTrackId.isNotBlank() }
@@ -1247,7 +1298,7 @@ class MainActivity : ComponentActivity() {
                                 NowPlaying(
                                     current!!,
                                     isPlaying,
-                                    { mediaPlayer?.let { p -> if (p.isPlaying) p.pause() else p.play() } },
+                                    ::togglePlayback,
                                     { skipTrack(-1) },
                                     { skipTrack(1) },
                                     { startRadio(current!!) },
@@ -1399,7 +1450,7 @@ class MainActivity : ComponentActivity() {
                                 CurrentSongBar(track, isPlaying, position, duration, seekable, buffering,
                                     { mediaPlayer?.seekTo(it) },
                                     ::openPlayer,
-                                    { mediaPlayer?.let { player -> if (player.isPlaying) player.pause() else player.play() } },
+                                    ::togglePlayback,
                                     ::closePlayback, { skipTrack(-1) }, { skipTrack(1) }, mediaPlayer?.hasNextMediaItem() == true)
                             }
                         }

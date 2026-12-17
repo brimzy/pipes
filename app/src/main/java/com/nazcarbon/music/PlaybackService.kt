@@ -1,5 +1,8 @@
 package com.nazcarbon.music
 
+import com.nazcarbon.music.data.requiresYouTubeVerification
+import com.nazcarbon.music.data.VERIFY_YOUTUBE
+
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -95,8 +98,12 @@ class PlaybackService : MediaLibraryService() {
         val dataSource = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, httpFactory)) { spec ->
             spec.withUri(Uri.parse(streamCache.resolve(spec.uri.toString())))
         }
+        val retryPolicy = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+                if (info.exception.requiresYouTubeVerification()) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
         val player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(retryPolicy))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -158,7 +165,7 @@ class PlaybackService : MediaLibraryService() {
         }
         Crossfade(player, ::analysis) {
             ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(retryPolicy))
                 .setAudioAttributes(player.audioAttributes, false)
                 .build()
         }.start(serviceScope)
@@ -211,6 +218,10 @@ class PlaybackService : MediaLibraryService() {
             }
             override fun onPlayerError(error: PlaybackException) {
                 confirmationJob?.cancel()
+                if (error.requiresYouTubeVerification()) {
+                    reportVerification(player)
+                    return
+                }
                 val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
                 if (status == 404 || status == 410 || error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED) {
                     player.currentMediaItem?.let(::onlineRecording)?.let { recording ->
@@ -410,6 +421,15 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun reportVerification(player: Player) {
+        player.pause()
+        mediaSession?.setSessionExtras(Bundle().apply {
+            putString("queue_error", VERIFY_YOUTUBE)
+            putString("verification_item", player.currentMediaItem?.mediaId)
+            putLong("verification_event", System.nanoTime())
+        })
+    }
+
     private fun recoverPlayback(player: Player) {
         if (recoveryJob?.isActive == true) return
         val item = player.currentMediaItem ?: return
@@ -452,8 +472,12 @@ class PlaybackService : MediaLibraryService() {
                 player.seekTo(player.currentMediaItemIndex, position)
                 player.prepare()
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
+            catch (failure: Exception) {
                 if (player.currentMediaItem == item) {
+                    if (failure.requiresYouTubeVerification()) {
+                        reportVerification(player)
+                        return@launch
+                    }
                     recoveryJob = null
                     recoverPlayback(player)
                 }

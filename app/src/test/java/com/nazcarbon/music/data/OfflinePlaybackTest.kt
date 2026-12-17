@@ -19,6 +19,15 @@ class OfflinePlaybackTest {
         assertTrue(result.audioQuality.startsWith("Offline"))
     }
 
+    @Test fun sameVideoDownloadedFromMusicPlaysUnderItsYouTubeLink() {
+        val track = saved.copy(id = "https://www.youtube.com/watch?v=abcdefghijk", pageUrl = "https://youtu.be/abcdefghijk")
+        val result = OfflinePlayback.resolve(track, { id ->
+            if (id == "https://music.youtube.com/watch?v=abcdefghijk") "content://downloads/42" else null
+        }, { error("The same video is already downloaded") })
+        assertEquals(track.id, result.id)
+        assertEquals("content://downloads/42", result.streamUrl)
+    }
+
     @Test fun absentOrDeletedDownloadsResolveOnlineInsteadOfUsingAnExpiredStream() {
         var requests = 0
         val result = OfflinePlayback.resolve(saved, { null }, {

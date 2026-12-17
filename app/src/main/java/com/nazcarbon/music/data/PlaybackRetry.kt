@@ -9,7 +9,8 @@ internal suspend fun <T> retryPlaybackRequest(request: suspend () -> T): T {
             return request()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure.requiresYouTubeVerification()) throw failure
             delay(1_000L * (attempt + 1))
         }
     }
