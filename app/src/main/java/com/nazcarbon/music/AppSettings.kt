@@ -88,7 +88,7 @@ import com.nazcarbon.music.ui.theme.PipesPalette
             Text("Find music on Home, Search, and Explore. Drag the player’s waveform to preview a time, then release to seek. Minimize to keep browsing while music plays. Library holds likes, editable playlists and albums, custom image or GIF covers, and offline downloads.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Privacy", style = MaterialTheme.typography.titleSmall)
-            Text("Your library stays on this device. Online music, artwork, downloads, and update checks contact their providers, which receive your IP address and requests. Pipes has no analytics service.",
+            Text("Your library stays on this device. For fallback playback and search, Pipes may send song titles, artist names or search terms to Audius. Online services receive your IP address and requests. Pipes has no analytics service.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

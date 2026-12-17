@@ -101,6 +101,7 @@ internal object PlaylistFiles {
     private fun validateTrack(track: MusicTrack): MusicTrack {
         val spotifyId = spotifyTrackId.matchEntire(track.id)?.groupValues?.get(1)
         val page = when {
+            Audius.isPage(track.id) && track.pageUrl == track.id -> track.pageUrl
             localTrackId.matches(track.id) && track.id == track.pageUrl -> track.pageUrl
             spotifyId != null && track.pageUrl == "spotify-search:$spotifyId" -> track.pageUrl
             YouTubeLinks.parse(track.id)?.videoId != null -> YouTubeLinks.parse(track.pageUrl)?.videoUrl

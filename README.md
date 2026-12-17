@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Pipes 5.4.5 — a music player with artwork discovery, song radio, and local audio.</strong><br />
+  <strong>Pipes 5.4.6 — a music player with artwork discovery, song radio, and local audio.</strong><br />
   Monochrome charcoal surfaces. An artwork atmosphere that follows your music. Neutral text and small color accents for active controls. Your library, queue, and playback in one place.
 </p>
 
@@ -105,7 +105,9 @@ Updates preserve your saved data. APKs are checked against the release checksum 
 
 ## Audio & sources
 
-Online playback uses YouTube Music recordings. Spotify links provide song and playlist metadata; playable matches come from YouTube Music.
+Pipes checks saved audio before going online. If YouTube Music fails, Pipes can search Audius for a public stream with matching artist, title and duration. Spotify links supply metadata for matching. Audius tracks are streaming only. Some songs have no available match.
+
+Fallback requests send artist and title or search terms to Audius. Previously analyzed downloads can be matched locally using identical decoded audio hashes. These hashes stay on your device.
 
 Public Spotify playlists imported into Pipes keep their source link. Pipes checks them about once a minute while open and checks again when you return, subject to the same interval. Choose **Refresh now** in the playlist for an immediate check. Spotify additions, removals and order are mirrored; your Pipes collection name, artwork and separately added songs stay saved. Refresh failures keep the last saved list for offline browsing. Saved playlist songs appear in Search alongside online results. Playlists imported before 5.1.58 need their Spotify link pasted into Search once more to enable sync; matching old imports are reconnected by name. Keep the original name for that first reconnect.
 
@@ -167,6 +169,7 @@ gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 These tests make network requests and depend on the upstream services being available.
 
 ```bash
+PIPES_LIVE_AUDIUS_TEST=1 gradle :app:testDebugUnitTest --tests "*AudiusTest"
 PIPES_LIVE_SOURCE_TEST=1 gradle :app:testDebugUnitTest
 PIPES_LIVE_SPOTIFY_TEST=1 gradle :app:testDebugUnitTest
 PIPES_LIVE_DISCOGRAPHY_TEST=1 gradle :app:testDebugUnitTest

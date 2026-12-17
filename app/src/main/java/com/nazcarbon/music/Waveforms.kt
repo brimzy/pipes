@@ -44,14 +44,43 @@ internal object Waveforms {
     val duplicate = mutableStateOf<String?>(null)
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
+    private fun sourceKey(context: Context, uri: Uri): String {
+        val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        return MessageDigest.getInstance("SHA-256").digest("$uri/$size".toByteArray()).hex()
+    }
+
+    // Reuse only identical decoded audio. Similarity alone can confuse alternate edits.
+    fun matchingDownload(context: Context, trackId: String, downloads: List<com.nazcarbon.music.data.AudioDownload>,
+        uriFor: (Long) -> Uri?): String? {
+        val analysis = context.getSharedPreferences("analysis", Context.MODE_PRIVATE)
+        val reference = analysis.getString("source:$trackId", null) ?: return null
+        val folder = File(context.cacheDir, "waveforms")
+        fun digest(key: String): ByteArray? {
+            if (key.length != 64 || !key.all { it in "0123456789abcdef" }) return null
+            val file = File(folder, key)
+            if (file.length() != RECORD_BYTES.toLong()) return null
+            return runCatching { file.readBytes().takeIf { it.size == RECORD_BYTES }?.copyOfRange(256, 288) }.getOrNull()
+        }
+        val hash = digest(reference) ?: return null
+        for (download in downloads) {
+            val keys = listOf("download:${download.id}", download.sourceTrackId).mapNotNull {
+                analysis.getString("source:$it", null)
+            }
+            if (keys.none { hash.contentEquals(digest(it)) }) continue
+            val uri = uriFor(download.id) ?: continue
+            val actual = runCatching { sourceKey(context, uri) }.getOrNull() ?: continue
+            if (actual in keys && hash.contentEquals(digest(actual))) return uri.toString()
+        }
+        return null
+    }
+
     suspend fun load(context: Context, track: MusicTrack) {
         if (!NativeSpectrum.available) return
         val result = withContext(Dispatchers.IO) {
             val source = AudioDownloads.resolveForPlayback(context, track) { it }.streamUrl
             val uri = Uri.parse(source)
             if (uri.scheme !in listOf("content", "file")) return@withContext null
-            val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
-            val key = MessageDigest.getInstance("SHA-256").digest("$source/$size".toByteArray()).hex()
+            val key = sourceKey(context, uri)
             val folder = File(context.cacheDir, "waveforms").apply { mkdirs() }
             val file = File(folder, key)
             val analyses = context.getSharedPreferences("analysis", 0)

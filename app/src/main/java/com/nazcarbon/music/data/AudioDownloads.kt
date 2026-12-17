@@ -194,7 +194,13 @@ object AudioDownloads {
         return OfflinePlayback.resolve(track, { sourceId ->
             downloads.asSequence().filter { sourceId.isNotBlank() && it.sourceTrackId == sourceId }
                 .mapNotNull { downloadedUri(context, manager, it.id)?.toString() }.firstOrNull()
-        }, online)
+        }) { missing ->
+            val copy = com.nazcarbon.music.Waveforms.matchingDownload(context, missing.id, downloads) {
+                downloadedUri(context, manager, it)
+            }
+            if (copy != null) missing.copy(streamUrl = copy, audioQuality = "Offline · identical audio")
+            else online(missing)
+        }
     }
 
     fun isQueuedOrDownloaded(context: Context, manager: DownloadManager, download: AudioDownload): Boolean =

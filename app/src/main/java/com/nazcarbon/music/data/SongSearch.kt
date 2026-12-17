@@ -29,7 +29,7 @@ class SongSearch(
                 throw cancelled
             } catch (failure: Exception) {
                 if (request == generation) update(State(error = if (failure.requiresYouTubeVerification()) {
-                    "YouTube requires verification for this link. Open it in YouTube Music."
+                    "This link is unavailable. Search for the song and artist instead."
                 } else if (failure is IllegalArgumentException) {
                     failure.message ?: "That link couldn't be read."
                 } else "Search couldn't load. Check your connection and retry."))

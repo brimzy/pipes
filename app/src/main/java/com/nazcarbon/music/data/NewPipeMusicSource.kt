@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -31,6 +32,8 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     constructor(context: android.content.Context) : this(RecordingHistory.open(context))
 
     private companion object {
+        val router = PlaybackRouter()
+        @Volatile var lastBlock: Long? = null
         val audioCache = PlaybackSources<Recording>()
         const val MAX_RELEASE_PAGES = 100
         const val MAX_SEARCH_PAGES = 3
@@ -53,7 +56,14 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         NewPipe.init(AndroidDownloader())
     }
 
-    fun searchSongs(query: String, filter: String = YoutubeSearchQueryHandlerFactory.MUSIC_SONGS): List<MusicTrack> {
+    fun searchSongs(query: String): List<MusicTrack> {
+        val songs = try { searchSongs(query, YoutubeSearchQueryHandlerFactory.MUSIC_SONGS) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
+        return songs.ifEmpty { Audius.search(query) }
+    }
+
+    fun searchSongs(query: String, filter: String): List<MusicTrack> {
         val handler: SearchQueryHandler = service.searchQHFactory.fromQuery(
             query.trim(),
             listOf(filter),
@@ -81,8 +91,17 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { Result.failure<List<MusicTrack>>(failure) }
             } }.awaitAll()
-        if (batches.all { it.isFailure }) throw batches.first().exceptionOrNull()!!
-        MusicSearchResults.merge(query, batches.map { it.getOrDefault(emptyList()) })
+        val results = batches.map { it.getOrDefault(emptyList()) }
+        val blocked = lastBlock?.let { System.nanoTime() - it < 600_000_000_000L } == true
+        if (blocked || results.all { it.isEmpty() }) {
+            val other = try { withContext(Dispatchers.IO) { Audius.search(query) } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (results.all { it.isEmpty() }) throw failure
+                emptyList()
+            }
+            MusicSearchResults.merge(query, listOf(other) + results)
+        } else MusicSearchResults.merge(query, results)
     }
 
     fun searchYouTubeLink(target: YouTubeLinks.Target): List<MusicTrack> {
@@ -101,7 +120,11 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     }
 
     private fun youtubeTrack(url: String): MusicTrack {
-        val recording = recording(url)
+        val recording = try { recording(url) }
+        catch (failure: Exception) {
+            if (failure.requiresYouTubeVerification()) lastBlock = System.nanoTime()
+            throw failure
+        }
         return MusicTrack(url, recording.title, recording.artist, recording.duration,
             recording.artwork.orEmpty(), "", url)
     }
@@ -565,7 +588,16 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     }
 
     fun resolveForPlayback(track: MusicTrack, forceRefresh: Boolean = false, recoveryAttempt: Int = 0): MusicTrack {
-        if (OfflinePlayback.isLocal(track)) return track.copy(streamUrl = track.pageUrl)
+        return router.resolve(track, lastAttempt = recoveryAttempt >= 3) {
+            try { resolveYouTube(track, forceRefresh, recoveryAttempt) }
+            catch (failure: Exception) {
+                if (failure.requiresYouTubeVerification()) lastBlock = System.nanoTime()
+                throw failure
+            }
+        }
+    }
+
+    private fun resolveYouTube(track: MusicTrack, forceRefresh: Boolean, recoveryAttempt: Int): MusicTrack {
         val source = RecordingPlayback.searchSource(track)
         val input = if (recoveryAttempt == 0 && source != null && source.pageUrl != track.pageUrl &&
             history?.choices(source.pageUrl)?.let { it.preferred != null || track.pageUrl in it.deprioritized } == true
@@ -596,6 +628,7 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     }
 
     fun resolveForDownload(track: MusicTrack): ResolvedAudioDownload {
+        require(!Audius.isPage(track.pageUrl)) { "This Audius song is available for streaming only." }
         val audio = recording(playableTrack(track).pageUrl).streams.firstOrNull()
             ?: error("No downloadable audio is available for this recording.")
         val format = requireNotNull(audio.format) { "Unknown audio format." }
@@ -623,6 +656,7 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
     }
 
     fun relatedSongs(track: MusicTrack, region: String = "AUTO", playlistId: String? = null): List<MusicTrack> {
+        if (Audius.isPage(track.pageUrl)) return Audius.search(track.artist).filterNot { it.id == track.id }
         val seed = playableTrack(track)
         val videoId = Regex("(?:[?&]v=|youtu\\.be/)([A-Za-z0-9_-]{11})")
             .find(seed.pageUrl)?.groupValues?.get(1) ?: error("This song has no radio source.")

@@ -7,13 +7,7 @@ import java.util.concurrent.ExecutionException
 internal fun Throwable.requiresYouTubeVerification(): Boolean =
     generateSequence(this) { it.cause }.take(12).any { it is SignInConfirmNotBotException }
 
-internal const val VERIFY_YOUTUBE = "YouTube requires verification. Open YouTube Music to play there."
-
-internal fun MusicTrack.youtubeMusicUrl(): String {
-    val video = YouTubeLinks.parse(pageUrl)?.videoId
-    return if (video != null) "https://music.youtube.com/watch?v=$video"
-    else "https://music.youtube.com/search?q=" + java.net.URLEncoder.encode("$title $artist", "UTF-8")
-}
+internal const val VERIFY_YOUTUBE = "No matching stream available. Try another recording or tap Play to retry."
 
 // Share short-lived results across the activity and playback service. Never hold
 // the cache lock while fetching a song or waiting for another request.

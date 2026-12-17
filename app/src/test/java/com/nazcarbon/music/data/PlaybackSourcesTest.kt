@@ -33,9 +33,4 @@ class PlaybackSourcesTest {
         assertEquals(1, matches)
         assertEquals("audio", cache.get(url) { "audio" })
     }
-
-    @Test fun externalPlaybackUsesOnlyMusicLinks() {
-        assertEquals("https://music.youtube.com/watch?v=abcdefghijk", song.copy(pageUrl = url).youtubeMusicUrl())
-        assertEquals("https://music.youtube.com/search?q=One+%26+Two+A", song.youtubeMusicUrl())
-    }
 }

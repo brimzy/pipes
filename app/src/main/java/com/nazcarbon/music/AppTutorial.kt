@@ -49,7 +49,7 @@ private val tutorialLessons = listOf(
         "Search" to "Type a song or artist, or paste a YouTube link, Spotify song, or public Spotify playlist. Results load as you type. Tap a song to play it.",
         "Home & Explore" to "Home follows the playing song and your liked artists. Explore lets you choose a mood or genre, then refresh or retry its suggestions.",
         "Your own audio" to "The folder button in the top bar opens audio from your device, including FLAC and WAV. Online search needs a connection; local files do not.",
-        "Spotify links" to "Spotify supplies song information; playback comes from YouTube Music. A public playlist import can be partial, and Pipes shows that in the collection.",
+        "Spotify links" to "Spotify supplies song information. Pipes looks for a recording on YouTube Music or Audius. A public playlist import can be partial, and Pipes shows that in the collection.",
     ), Icons.Default.Search, "Try Search", TutorialDestination.SEARCH),
     TutorialLesson("Get to know the player", "Play a song to open the full player. Try these controls silently below.", listOf(
         "Seek with the waveform" to "Drag to preview a time; release to seek. Seeking becomes available when the song's duration is known.",

@@ -404,7 +404,7 @@ class PlaybackService : MediaLibraryService() {
     private fun onlineRecording(item: MediaItem): MusicTrack? {
         val uri = item.localConfiguration?.uri?.toString() ?: return null
         val track = streamCache.resolvedTrack(uri) ?: trackFromItem(item).copy(streamUrl = uri)
-        return track.takeIf { it.streamUrl.startsWith("https://") && it.id.startsWith("spotify:") }
+        return track.takeIf { !it.streamUrl.startsWith("https://api.audius.co/") && it.streamUrl.startsWith("https://") && it.id.startsWith("spotify:") }
     }
 
     private fun confirmPlayback(player: Player) {

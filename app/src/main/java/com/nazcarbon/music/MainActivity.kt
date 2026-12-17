@@ -2,7 +2,6 @@ package com.nazcarbon.music
 
 import com.nazcarbon.music.data.requiresYouTubeVerification
 import com.nazcarbon.music.data.VERIFY_YOUTUBE
-import com.nazcarbon.music.data.youtubeMusicUrl
 
 import android.content.ComponentName
 import android.content.Intent
@@ -1229,18 +1228,8 @@ class MainActivity : ComponentActivity() {
                     player.removeMediaItem(index)
                     editNotice("Removed from queue", edit.finish())
                 }
-                LaunchedEffect(error, notice, blockedTrack, current?.id) {
-                    val blocked = blockedTrack
-                    if (blocked != null && blocked.id == current?.id && error == VERIFY_YOUTUBE) {
-                        if (snackbar.showSnackbar(VERIFY_YOUTUBE, "Open", withDismissAction = true,
-                                duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                            try {
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(blocked.youtubeMusicUrl())))
-                            } catch (_: android.content.ActivityNotFoundException) {
-                                error = "Install a browser or YouTube Music to open this song."
-                            }
-                        }
-                    } else (error ?: notice)?.let { snackbar.showSnackbar(it) }
+                LaunchedEffect(error, notice) {
+                    (error ?: notice)?.let { snackbar.showSnackbar(it) }
                 }
                 val downloadStates = remember(downloads, downloadStatuses) {
                     downloads.filter { it.sourceTrackId.isNotBlank() }
