@@ -10,6 +10,21 @@ object YouTubeLinks {
         val isRadio: Boolean get() = playlistId?.startsWith("RD") == true
     }
 
+    // The direct embed endpoint starts at the first playlist ID. Only send video IDs,
+    // never playlist names, local URIs or arbitrary query parameters.
+    internal fun embedUrl(selected: MusicTrack, upcoming: List<MusicTrack>): String? {
+        val first = parse(selected.pageUrl)?.videoId ?: return null
+        val ids = buildList {
+            add(first)
+            for (track in upcoming) {
+                if (size == 100) break
+                add(parse(track.pageUrl)?.videoId ?: break)
+            }
+        }
+        val queue = if (ids.size > 1) "&playlist=" + ids.joinToString(",") else ""
+        return "https://www.youtube.com/embed/$first?playsinline=1$queue"
+    }
+
     fun parse(value: String): Target? {
         val input = value.trim()
         val uri = runCatching { URI(if (input.contains("://")) input else "https://$input") }.getOrNull() ?: return null

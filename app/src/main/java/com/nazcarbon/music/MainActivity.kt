@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
                 var isPlaying by remember { mutableStateOf(false) }
                 var loading by remember { mutableStateOf(false) }
                 var searchError by remember { mutableStateOf<String?>(null) }
+                var blockedEmbed by remember { mutableStateOf<String?>(null) }
                 var blockedTrack by remember { mutableStateOf<MusicTrack?>(null) }
                 var lastVerification by remember { mutableLongStateOf(0L) }
                 var error by remember { mutableStateOf<String?>(null) }
@@ -391,7 +392,10 @@ class MainActivity : ComponentActivity() {
                                     extras.getString("verification_item") == current?.id) {
                                     lastVerification = event
                                     blockedTrack = current
-                                    error = VERIFY_YOUTUBE
+                                    blockedEmbed = current?.let { song ->
+                                        YouTubeLinks.embedUrl(song, player.upcomingIndices(99).mapNotNull(queueTracks::getOrNull))
+                                    }
+                                    error = if (blockedEmbed == null) VERIFY_YOUTUBE else null
                                 }
                             } else if (queueError != null && queueError != lastQueueError) notice = queueError
                             lastQueueError = queueError
@@ -735,7 +739,8 @@ class MainActivity : ComponentActivity() {
                             if (it.requiresYouTubeVerification()) {
                                 mediaPlayer?.pause()
                                 blockedTrack = track
-                                error = VERIFY_YOUTUBE
+                                blockedEmbed = YouTubeLinks.embedUrl(track, queueTracks.drop(1))
+                                error = if (blockedEmbed == null) VERIFY_YOUTUBE else null
                             } else error = it.message ?: "Couldn't start this stream. Try another result."
                         }
                     }
@@ -1284,7 +1289,12 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(miniPlayerScroll)) {
                             val visiblePage = page
                             if (visiblePage == "Now playing" && current != null) {
-                                NowPlaying(
+                                val embed = blockedEmbed
+                                val watch = blockedTrack?.takeIf { it.id == current?.id }
+                                    ?.let { YouTubeLinks.parse(it.pageUrl)?.videoUrl }
+                                if (embed != null && watch != null) {
+                                    YouTubePlayer(embed, watch, ::togglePlayback) { page = previousPage }
+                                } else NowPlaying(
                                     current!!,
                                     isPlaying,
                                     ::togglePlayback,
