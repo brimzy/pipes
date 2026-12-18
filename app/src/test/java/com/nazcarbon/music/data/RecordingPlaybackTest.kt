@@ -76,4 +76,11 @@ class RecordingPlaybackTest {
         assertEquals(second, current)
         assertEquals(listOf(false, true, false, true), order)
     }
+
+    @Test fun `stall recovery prefers a lighter stream and ignores unknown rates`() {
+        val rates = listOf(160, 128, 64, 0, -1)
+        assertEquals(64, RecordingPlayback.selectFormat(rates, true, { it }) { "opus" })
+        assertEquals(160, RecordingPlayback.selectFormat(rates, false) { "opus" })
+        assertEquals("aac", RecordingPlayback.selectFormat(listOf("opus", "aac"), true, { 128 }) { it })
+    }
 }

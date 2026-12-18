@@ -228,7 +228,7 @@ class PlaybackService : MediaLibraryService() {
                         serviceScope.launch(Dispatchers.IO) { radioSource?.history?.failed(recording) }
                     }
                 }
-                recoverPlayback(player)
+                recoverPlayback(player, refresh = status in listOf(403, 404, 410))
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) maybeExtendQueue(player)
@@ -236,21 +236,23 @@ class PlaybackService : MediaLibraryService() {
         })
         serviceScope.launch {
             var stalledSince = 0L
+            var lastItem: MediaItem? = null
             var lastPosition = -1L
             while (true) {
                 delay(5_000)
                 val stalled = player.playWhenReady && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && player.playbackState == Player.STATE_BUFFERING &&
-                    player.currentPosition == lastPosition
+                    player.currentMediaItem == lastItem && player.currentPosition == lastPosition
                 if (!stalled) stalledSince = 0L
                 else if (stalledSince == 0L) stalledSince = android.os.SystemClock.elapsedRealtime()
-                else if (android.os.SystemClock.elapsedRealtime() - stalledSince >= 30_000) {
-                    recoverPlayback(player)
+                else if (android.os.SystemClock.elapsedRealtime() - stalledSince >= 10_000) {
+                    recoverPlayback(player, stalled = true)
                     stalledSince = 0L
                 }
                 if (player.currentPosition > lastPosition && player.playbackState == Player.STATE_READY) {
                     recoveryAttempts = 0
                 }
                 if (player.playWhenReady && player.playerError != null) recoverPlayback(player)
+                lastItem = player.currentMediaItem
                 lastPosition = player.currentPosition
                 if (player.playWhenReady) maybeExtendQueue(player)
             }
@@ -430,7 +432,7 @@ class PlaybackService : MediaLibraryService() {
         })
     }
 
-    private fun recoverPlayback(player: Player) {
+    private fun recoverPlayback(player: Player, refresh: Boolean = false, stalled: Boolean = false) {
         if (recoveryJob?.isActive == true) return
         val item = player.currentMediaItem ?: return
         if (recoveryItem != item) {
@@ -456,7 +458,8 @@ class PlaybackService : MediaLibraryService() {
             try {
                 val refreshed = withContext(Dispatchers.IO) {
                     AudioDownloads.resolveForPlayback(this@PlaybackService, original) {
-                        radioSource!!.resolveForPlayback(it, recoveryAttempt = attempt)
+                        radioSource!!.resolveForPlayback(it, forceRefresh = refresh, recoveryAttempt = attempt,
+                            lowerBitrate = stalled && attempt == 1)
                     }
                 }
                 if (player.currentMediaItem != item) return@launch

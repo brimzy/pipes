@@ -48,8 +48,13 @@ internal object RecordingPlayback {
         }
     }
 
-    fun <T> selectFormat(streams: List<T>, alternate: Boolean, format: (T) -> String?): T? {
+    fun <T> selectFormat(streams: List<T>, alternate: Boolean, bitrate: ((T) -> Int)? = null, format: (T) -> String?): T? {
         val best = streams.firstOrNull() ?: return null
+        // NewPipe streams arrive in descending bitrate order. Prefer the lightest
+        // known stream on a stall, keeping the usual codec fallback on ties.
+        if (bitrate != null) {
+            streams.lastOrNull { bitrate(it) in 1 until bitrate(best) }?.let { return it }
+        }
         if (!alternate) return best
         return streams.firstOrNull { format(it) != format(best) } ?: streams.getOrNull(1) ?: best
     }

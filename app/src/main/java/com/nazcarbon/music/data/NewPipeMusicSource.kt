@@ -587,9 +587,9 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         return canonical.copy(id = track.id, title = track.title, artist = track.artist)
     }
 
-    fun resolveForPlayback(track: MusicTrack, forceRefresh: Boolean = false, recoveryAttempt: Int = 0): MusicTrack {
+    fun resolveForPlayback(track: MusicTrack, forceRefresh: Boolean = false, recoveryAttempt: Int = 0, lowerBitrate: Boolean = false): MusicTrack {
         return router.resolve(track, lastAttempt = recoveryAttempt >= 3) {
-            try { resolveYouTube(track, forceRefresh, recoveryAttempt) }
+            try { resolveYouTube(track, forceRefresh, recoveryAttempt, lowerBitrate) }
             catch (failure: Exception) {
                 if (failure.requiresYouTubeVerification()) lastBlock = System.nanoTime()
                 throw failure
@@ -597,14 +597,14 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
         }
     }
 
-    private fun resolveYouTube(track: MusicTrack, forceRefresh: Boolean, recoveryAttempt: Int): MusicTrack {
+    private fun resolveYouTube(track: MusicTrack, forceRefresh: Boolean, recoveryAttempt: Int, lowerBitrate: Boolean): MusicTrack {
         val source = RecordingPlayback.searchSource(track)
         val input = if (recoveryAttempt == 0 && source != null && source.pageUrl != track.pageUrl &&
             history?.choices(source.pageUrl)?.let { it.preferred != null || track.pageUrl in it.deprioritized } == true
         ) source else track
         return RecordingPlayback.resolve(input, recoveryAttempt, ::playableTrack) { candidate, alternate ->
             try {
-                resolveAudio(candidate, forceRefresh || recoveryAttempt >= 2, alternate)
+                resolveAudio(candidate, forceRefresh || recoveryAttempt >= 2, alternate, lowerBitrate)
             } catch (failure: NoPlayableAudio) {
                 history?.failed(candidate)
                 throw failure
@@ -637,10 +637,11 @@ class NewPipeMusicSource internal constructor(internal val history: RecordingHis
 
     private class NoPlayableAudio : IllegalStateException("YouTube returned no playable audio URL for this track")
 
-    fun resolveAudio(track: MusicTrack, forceRefresh: Boolean = false, alternateFormat: Boolean = false): MusicTrack {
+    fun resolveAudio(track: MusicTrack, forceRefresh: Boolean = false, alternateFormat: Boolean = false, lowerBitrate: Boolean = false): MusicTrack {
         val recording = recording(track.pageUrl, forceRefresh)
         val streams = recording.streams
-        val audio = RecordingPlayback.selectFormat(streams, alternateFormat) { it.format?.mimeType }
+        val audio = RecordingPlayback.selectFormat(streams, alternateFormat,
+            bitrate = if (lowerBitrate) ({ it.averageBitrate }) else null) { it.format?.mimeType }
             ?: throw NoPlayableAudio()
         return track.copy(
             title = recording.title.ifBlank { track.title },
