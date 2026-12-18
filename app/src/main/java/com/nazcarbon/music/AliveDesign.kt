@@ -4,6 +4,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
@@ -23,6 +25,17 @@ import androidx.compose.ui.unit.*
 import com.nazcarbon.music.data.MusicTrack
 import com.nazcarbon.music.ui.theme.PipesPalette as P
 import kotlin.math.roundToInt
+
+private val SwipeSquircle = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    moveTo(w / 2, 0f)
+    cubicTo(.92f * w, 0f, w, .08f * h, w, h / 2)
+    cubicTo(w, .92f * h, .92f * w, h, w / 2, h)
+    cubicTo(.08f * w, h, 0f, .92f * h, 0f, h / 2)
+    cubicTo(0f, .08f * h, .08f * w, 0f, w / 2, 0f)
+    close()
+}
 
 internal enum class QueueSwipeAction(val label: String) {
     ADD("Add to queue"),
@@ -74,16 +87,21 @@ internal fun queueSwipeAction(distance: Float, threshold: Float, nextThreshold: 
             val removing = offset > 0
             val preview = armed ?: if (removing) QueueSwipeAction.REMOVE else QueueSwipeAction.ADD
             val tint = if (removing) P.TextSoft else P.Cyan
-            Box(Modifier.matchParentSize()
-                .background(if (removing) P.Raised else P.Cyan.copy(alpha = if (armed == QueueSwipeAction.PLAY_NEXT) .24f else .12f))
-                .padding(horizontal = 8.dp),
+            val fill = if (removing) P.Raised else P.Cyan.copy(
+                alpha = if (armed == QueueSwipeAction.PLAY_NEXT) .24f else .12f
+            )
+            Box(Modifier.matchParentSize().padding(horizontal = 2.dp),
                 contentAlignment = if (removing) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight,
             ) {
-                Text(when {
-                    removing -> "Remove"
-                    preview == QueueSwipeAction.ADD && addDistance < 64.dp -> "Add to\nqueue"
-                    else -> preview.label
-                }, color = tint, fontSize = 12.sp)
+                Box(Modifier.size((addDistance - 4.dp).coerceAtLeast(0.dp)).background(fill, SwipeSquircle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(when (preview) {
+                        QueueSwipeAction.REMOVE -> "Remove"
+                        QueueSwipeAction.ADD -> "Add to\nqueue"
+                        QueueSwipeAction.PLAY_NEXT -> preview.label
+                    }, color = tint, fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
             }
         }
         Box(Modifier.absoluteOffset { IntOffset(offset.roundToInt(), 0) }
